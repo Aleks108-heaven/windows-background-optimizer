@@ -28,7 +28,8 @@ public class ProcessEntry : INotifyPropertyChanged
     // Matches SeverityConverters' "Danger" threshold so the red highlight and the
     // AI Workload Mode "Restart" action always agree on what counts as a hog.
     // Protected processes are never offered a Restart: the action would only ever be refused.
-    public bool IsHog => !IsProtected && MemoryBytes >= Converters.SeverityRules.MemoryDangerBytes;
+    // A running game is never offered a Restart either: it is big by nature, and restarting it ends the game.
+    public bool IsHog => !IsProtected && !IsGame && MemoryBytes >= Converters.SeverityRules.MemoryDangerBytes;
 
     private string _priority = "";
     public string Priority
@@ -50,6 +51,20 @@ public class ProcessEntry : INotifyPropertyChanged
         get => _isSuspended;
         set { _isSuspended = value; OnChanged(nameof(IsSuspended)); }
     }
+
+    // A game (see GameDetector): never slowed, trimmed or frozen while it runs, and it pauses every automatic action.
+    private bool _isGame;
+    public bool IsGame
+    {
+        get => _isGame;
+        set { if (_isGame == value) return; _isGame = value; OnChanged(nameof(IsGame)); OnChanged(nameof(IsHog)); }
+    }
+
+    /// <summary>The process that started this one (from the last refresh's snapshot); 0 when unknown.</summary>
+    public int ParentPid { get; internal set; }
+
+    /// <summary>Full path of the exe, read once when the process is first seen; null when Windows does not allow it.</summary>
+    public string? ImagePath { get; internal set; }
 
     // Used to detect a recycled PID: same PID but a different start time means a different process.
     internal DateTime StartTime;

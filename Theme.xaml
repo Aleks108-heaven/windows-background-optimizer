@@ -31,6 +31,7 @@
 
     <!-- Converters -->
     <conv:CpuSeverityBrushConverter x:Key="CpuSeverityBrush"/>
+    <conv:HealthLevelBrushConverter x:Key="HealthLevelBrush"/>
     <conv:MemorySeverityBrushConverter x:Key="MemorySeverityBrush"/>
     <conv:PrioritySeverityBrushConverter x:Key="PrioritySeverityBrush"/>
     <conv:ProtectedToLockGlyphConverter x:Key="ProtectedToLockGlyph"/>
@@ -243,6 +244,20 @@
         LoadBar: a rounded meter for the System load panel. The fill is set from code (accent normally, danger above
         the user's limit) so the colour is never the only signal: the value and "above limit" are also written out.
     -->
+    <!-- Overview cards: one surface per question (how is the laptop, where did the memory go, what crashed) -->
+    <Style x:Key="Card" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource BorderSoftBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="14,12"/>
+    </Style>
+    <Style x:Key="CardCaption" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
     <Style x:Key="LoadBar" TargetType="ProgressBar">
         <Setter Property="Minimum" Value="0"/>
         <Setter Property="Maximum" Value="100"/>

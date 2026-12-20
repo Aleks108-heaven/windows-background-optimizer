@@ -26,6 +26,8 @@ public class ProcessMonitor
     {
         var now = DateTime.UtcNow;
         var seenPids = new HashSet<int>();
+        // One snapshot per refresh gives every parent ID at once (games started by a launcher, WebView2's owner app).
+        var parents = ProcessTree.SnapshotParents();
 
         foreach (var proc in Process.GetProcesses())
         {
@@ -53,6 +55,7 @@ public class ProcessMonitor
                             StartTime = startTime,
                             LastCpuTime = SafeCpuTime(proc),
                             LastSampleTime = now,
+                            ImagePath = ProcessTree.ImagePath(proc.Id),
                         };
                         _tracked[proc.Id] = entry;
                     }
@@ -80,6 +83,7 @@ public class ProcessMonitor
 
                     entry.MemoryBytes = SafeWorkingSet(proc);
                     entry.Priority = SafePriority(proc);
+                    entry.ParentPid = parents.GetValueOrDefault(proc.Id);
                 }
                 catch (Exception)
                 {

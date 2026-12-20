@@ -15,19 +15,185 @@
             <RowDefinition Height="140"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,6">
-            <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Lbl_Language]}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <ComboBox x:Name="LanguageCombo" AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Lbl_Language]}" Width="140" DisplayMemberPath="Name"/>
-        </StackPanel>
+        <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Lbl_Language]}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                <ComboBox x:Name="LanguageCombo" AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Lbl_Language]}" Width="140" DisplayMemberPath="Name"/>
+            </StackPanel>
 
-        <!-- Shown only in view-only mode, so it is always obvious that nothing is being changed -->
-        <Border x:Name="ViewOnlyBanner" Grid.Row="0" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Center"
-                Margin="0,0,0,6" Padding="10,4" CornerRadius="6" Background="{StaticResource AccentBgBrush}"
-                BorderBrush="{StaticResource FocusBrush}" BorderThickness="1">
-            <TextBlock FontWeight="SemiBold" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_ViewOnlyBanner]}"/>
-        </Border>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Shown only in view-only mode, so it is always obvious that nothing is being changed -->
+                <Border x:Name="ViewOnlyBanner" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,8,0"
+                        Padding="10,4" CornerRadius="6" Background="{StaticResource AccentBgBrush}"
+                        BorderBrush="{StaticResource FocusBrush}" BorderThickness="1">
+                    <TextBlock FontWeight="SemiBold" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_ViewOnlyBanner]}"/>
+                </Border>
+                <!-- What the automatic part is doing right now (watching, acting, paused for a game, off): the answer to
+                     "is it working?" without opening a tab. The same line is the tray icon's tooltip. -->
+                <Border Padding="10,4" CornerRadius="6" Background="{StaticResource PanelBrush}"
+                        BorderBrush="{StaticResource BorderSoftBrush}" BorderThickness="1" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="9" Height="9" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{StaticResource TextFaintBrush}"/>
+                        <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="720"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Status]}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </DockPanel>
 
         <TabControl x:Name="MainTabs" Grid.Row="1" SelectionChanged="MainTabs_SelectionChanged">
+            <!-- OVERVIEW TAB: the verdict on the laptop's state, where the memory went (by program, WebView2 by owner),
+                 what crashed lately, a baseline to compare against, and the same as a text report to copy. -->
+            <TabItem x:Name="OverviewTab" Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Tab_Overview]}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_RefreshNow]}" Click="OverviewRefresh_Click"/>
+                                <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_MarkBaseline]}" Click="MarkBaseline_Click"
+                                        ToolTip="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_MarkBaselineHint]}"/>
+                                <Button Style="{StaticResource BtnPrimary}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_CopyReport]}" Click="CopyReport_Click"
+                                        ToolTip="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_CopyReportHint]}"/>
+                            </StackPanel>
+                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{StaticResource TextFaintBrush}"
+                                       Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Intro]}"/>
+                        </DockPanel>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="2*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Verdict: headline first (most important), then each observation with its numbers -->
+                            <Border Grid.Column="0" Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource CardCaption}" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Verdict]}"/>
+                                    <DockPanel Margin="0,6,0,10">
+                                        <TextBlock x:Name="VerdictGlyph" FontSize="20" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="VerdictHeadline" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <ItemsControl x:Name="VerdictList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,3">
+                                                    <TextBlock Text="{Binding Glyph}" Width="20" Foreground="{Binding Level, Converter={StaticResource HealthLevelBrush}}"/>
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Memory: available and commit with a bar each, cache, counts, change since the baseline -->
+                            <Border Grid.Column="2" Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource CardCaption}" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Memory]}"/>
+                                    <TextBlock x:Name="MemInUseText" Margin="0,8,0,4"/>
+                                    <ProgressBar x:Name="MemInUseBar" Style="{StaticResource LoadBar}"
+                                                 AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_MemAvailable]}"/>
+                                    <TextBlock x:Name="MemCommitText" Margin="0,10,0,4"/>
+                                    <ProgressBar x:Name="MemCommitBar" Style="{StaticResource LoadBar}"
+                                                 AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_MemCommit]}"/>
+                                    <TextBlock x:Name="MemCacheText" Margin="0,10,0,0" Foreground="{StaticResource TextDimBrush}"/>
+                                    <TextBlock x:Name="MemCountsText" Margin="0,2,0,0" Foreground="{StaticResource TextDimBrush}"/>
+                                    <TextBlock x:Name="BaselineText" Margin="0,8,0,0" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                    <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}"
+                                               Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_MemHint]}"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Programs: every process of one program together; WebView2 split by the app that owns it -->
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource CardCaption}" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Families]}"/>
+                                <TextBlock Margin="0,2,0,8" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}"
+                                           Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_FamiliesNote]}"/>
+                                <Grid Margin="0,0,0,4" TextElement.Foreground="{StaticResource TextFaintBrush}" TextElement.FontSize="11">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3*"/>
+                                        <ColumnDefinition Width="70"/>
+                                        <ColumnDefinition Width="100"/>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="4*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_ColProgram]}"/>
+                                    <TextBlock Grid.Column="1" TextAlignment="Right" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_ColCount]}"/>
+                                    <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Col_Memory]}"/>
+                                    <TextBlock Grid.Column="3" TextAlignment="Right" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Col_CpuPercent]}"/>
+                                    <TextBlock Grid.Column="4" Margin="16,0,0,0" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_ColNote]}"/>
+                                </Grid>
+                                <ItemsControl x:Name="FamilyList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3*"/>
+                                                    <ColumnDefinition Width="70"/>
+                                                    <ColumnDefinition Width="100"/>
+                                                    <ColumnDefinition Width="80"/>
+                                                    <ColumnDefinition Width="4*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Display}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Display}"/>
+                                                <TextBlock Grid.Column="1" TextAlignment="Right" Text="{Binding Count, StringFormat=×{0}}" Foreground="{StaticResource TextDimBrush}"/>
+                                                <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding MemoryDisplay}"
+                                                           Foreground="{Binding MemoryBytes, Converter={StaticResource MemorySeverityBrush}}"/>
+                                                <TextBlock Grid.Column="3" TextAlignment="Right" Text="{Binding CpuDisplay}"
+                                                           Foreground="{Binding CpuPercent, Converter={StaticResource CpuSeverityBrush}}"/>
+                                                <TextBlock Grid.Column="4" Margin="16,0,0,0" Text="{Binding NoteText}" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding NoteText}" Foreground="{StaticResource TextFaintBrush}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Busy moments: when the processor stayed busy or memory ran low, and which program it was -->
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource CardCaption}" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_Spikes]}"/>
+                                <TextBlock x:Name="SpikeNoneText" Margin="0,6,0,0" Foreground="{StaticResource TextDimBrush}"
+                                           Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_SpikesNone]}"/>
+                                <ItemsControl x:Name="SpikeList" Margin="0,6,0,0" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Margin="0,2" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}"
+                                           Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_SpikesHint]}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Crashes and hangs from the Windows Application log -->
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="CrashTitle" Style="{StaticResource CardCaption}"/>
+                                <TextBlock x:Name="CrashNoneText" Margin="0,6,0,0" Foreground="{StaticResource TextDimBrush}"/>
+                                <ItemsControl x:Name="CrashList" Margin="0,6,0,0" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="{Binding App}" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                                                <TextBlock Text="{Binding Line}" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}"
+                                           Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ov_CrashesHint]}"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- PROCESSES TAB -->
             <TabItem Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Tab_Processes]}">
                 <DockPanel Margin="8">
@@ -372,6 +538,34 @@
                             </Grid>
                         </TabItem>
 
+                        <!-- Large files: where the disk went (read-only; Open location to decide in Explorer) -->
+                        <TabItem Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_BigTitle]}">
+                            <Grid Margin="0,10,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" TextWrapping="Wrap" Foreground="{StaticResource TextFaintBrush}" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_BigHint]}"/>
+                                <WrapPanel Grid.Row="1" Margin="0,6,0,0">
+                                    <Button x:Name="BigScanButton" Style="{StaticResource BtnPrimary}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_BigScanDefault]}" Click="BigScan_Click"/>
+                                    <Button x:Name="BigScanFolderButton" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_DupScanFolder]}" Click="BigScanFolder_Click"/>
+                                    <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_OpenLocation]}" Click="BigOpen_Click"/>
+                                    <TextBlock x:Name="BigStatusText" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+                                </WrapPanel>
+                                <DataGrid x:Name="BigGrid" Grid.Row="2" MinHeight="120" Margin="0,6,0,0" RowStyle="{StaticResource BaseRowStyle}"
+                                          AutomationProperties.Name="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_BigTitle]}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Col_Name]}" Binding="{Binding Name}" Width="260" ElementStyle="{StaticResource TrimTextCell}"/>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_Col_Size]}" Binding="{Binding Size}" Width="90" SortMemberPath="Bytes"/>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_Col_Type]}" Binding="{Binding Type}" Width="70"/>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_Col_Modified]}" Binding="{Binding Modified}" Width="140"/>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_Col_Folder]}" Binding="{Binding Folder}" Width="*" MinWidth="200" ElementStyle="{StaticResource TrimTextCell}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
                         <!-- Duplicate drivers -->
                         <TabItem Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Ck_DrvTitle]}">
                             <Grid Margin="0,10,0,0">
@@ -410,23 +604,36 @@
             <TabItem x:Name="SecurityTab" Header="{Binding Source={x:Static loc:Loc.Instance}, Path=[Tab_Security]}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="12">
-                    <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Firewall]}" FontWeight="SemiBold"/>
+                    <!-- Each item says first whether this PC already has it (✔) or would gain from it (▲); only the
+                         button that changes something useful is shown, plus the one that puts it back. -->
+                    <TextBlock x:Name="SecuritySummaryText" Margin="0,0,0,14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+
+                    <DockPanel>
+                        <TextBlock x:Name="FirewallBadge" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Firewall]}" FontWeight="SemiBold"/>
+                    </DockPanel>
                     <TextBlock x:Name="FirewallStatusText" Margin="0,4,0,16" Foreground="{StaticResource TextDimBrush}"/>
 
-                    <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_WinRm]}" FontWeight="SemiBold"/>
+                    <DockPanel>
+                        <TextBlock x:Name="WinRmBadge" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_WinRm]}" FontWeight="SemiBold"/>
+                    </DockPanel>
                     <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_WinRmHint]}" Foreground="{StaticResource TextFaintBrush}"/>
                     <TextBlock x:Name="WinRmStatusText" Margin="0,4,0,0" Foreground="{StaticResource TextDimBrush}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,16">
-                        <Button Style="{StaticResource BtnDanger}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Disable]}" Click="WinRmDisable_Click"/>
-                        <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Enable]}" Click="WinRmEnable_Click"/>
+                        <Button x:Name="WinRmDisableButton" Style="{StaticResource BtnDanger}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Disable]}" Click="WinRmDisable_Click"/>
+                        <Button x:Name="WinRmEnableButton" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Enable]}" Click="WinRmEnable_Click"/>
                     </StackPanel>
 
-                    <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Smb]}" FontWeight="SemiBold"/>
+                    <DockPanel>
+                        <TextBlock x:Name="SmbBadge" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Smb]}" FontWeight="SemiBold"/>
+                    </DockPanel>
                     <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_SmbHint]}" Foreground="{StaticResource TextFaintBrush}"/>
                     <TextBlock x:Name="SmbStatusText" Margin="0,4,0,0" Foreground="{StaticResource TextDimBrush}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Button Style="{StaticResource BtnDanger}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Block]}" Click="SmbBlock_Click"/>
-                        <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Unblock]}" Click="SmbUnblock_Click"/>
+                        <Button x:Name="SmbBlockButton" Style="{StaticResource BtnDanger}" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Block]}" Click="SmbBlock_Click"/>
+                        <Button x:Name="SmbUnblockButton" Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Unblock]}" Click="SmbUnblock_Click"/>
                         <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Refresh]}" Click="RefreshSecurity_Click" Margin="12,0,0,0"/>
                     </StackPanel>
 
@@ -438,15 +645,6 @@
                         <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_RemoveRule]}" Click="AppUnblock_Click"/>
                     </StackPanel>
 
-                    <TextBlock Margin="0,16,0,0" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Battery]}" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="BatteryHealthText" Margin="0,4,0,12" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
-
-                    <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_HibernateHint]}" Foreground="{StaticResource TextFaintBrush}" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="HibernateStatusText" Margin="0,4,0,0" Foreground="{StaticResource TextDimBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Enable]}" Click="HibernateOnLidEnable_Click"/>
-                        <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Disable]}" Click="HibernateOnLidDisable_Click"/>
-                    </StackPanel>
                 </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -471,6 +669,19 @@
                                     Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_CoolApply]}"/>
                         </WrapPanel>
                         <TextBlock x:Name="CpuLimitStatusText" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource TextFaintBrush}"/>
+
+                        <!-- Battery and lid only exist on a laptop: hidden on a PC without a battery -->
+                        <StackPanel x:Name="BatterySection" Margin="0,10,0,0">
+                            <TextBlock Margin="0,16,0,0" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_Battery]}" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BatteryHealthText" Margin="0,4,0,12" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Sec_HibernateHint]}" Foreground="{StaticResource TextFaintBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="HibernateStatusText" Margin="0,4,0,0" Foreground="{StaticResource TextDimBrush}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Enable]}" Click="HibernateOnLidEnable_Click"/>
+                                <Button Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Btn_Disable]}" Click="HibernateOnLidDisable_Click"/>
+                            </StackPanel>
+                        </StackPanel>
 
                         <!-- Suggestions: what in the current values is worth a look -->
                         <TextBlock Margin="0,26,0,0" FontWeight="SemiBold" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Pw_AdviceTitle]}"/>
@@ -555,6 +766,8 @@
                                   Content="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_LoadOptimize]}"/>
                         <TextBlock Margin="50,2,0,0" TextWrapping="Wrap" Foreground="{StaticResource TextFaintBrush}"
                                    Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_LoadOptimizeHint]}"/>
+                        <TextBlock Margin="50,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource TextFaintBrush}"
+                                   Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_LoadOptimizeGpu]}"/>
 
                         <!-- Programs the app must never slow down, trim or freeze: what is always protected, and the user's own list -->
                         <TextBlock Margin="0,26,0,0" FontWeight="SemiBold" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=[Set_NeverTitle]}"/>

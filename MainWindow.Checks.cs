@@ -14,6 +14,9 @@ public partial class MainWindow
     private readonly ObservableCollection<LeftoverRow> _leftoverRows = new();
     private readonly ObservableCollection<DuplicateRow> _duplicateRows = new();
     private readonly ObservableCollection<DriverRow> _driverRows = new();
+    private readonly ObservableCollection<LargeFileRow> _largeRows = new();
+    private IReadOnlyList<LargeFile> _largeFiles = Array.Empty<LargeFile>();
+    private string _largeSummaryKey = "";
 
     private IReadOnlyList<LeftoverFinding> _leftoverFindings = Array.Empty<LeftoverFinding>();
     private IReadOnlyList<DuplicateGroup> _duplicateGroups = Array.Empty<DuplicateGroup>();
@@ -28,6 +31,7 @@ public partial class MainWindow
         LeftoverGrid.ItemsSource = _leftoverRows;
         DuplicateGrid.ItemsSource = _duplicateRows;
         DriverGrid.ItemsSource = _driverRows;
+        BigGrid.ItemsSource = _largeRows;
         Loc.Instance.PropertyChanged += (_, _) => RebuildCheckRows();
     }
 
@@ -36,6 +40,8 @@ public partial class MainWindow
         Fill(_leftoverRows, CheckRows.ForLeftovers(_leftoverFindings));
         Fill(_duplicateRows, CheckRows.ForDuplicates(_duplicateGroups));
         Fill(_driverRows, CheckRows.ForDrivers(_driverCopies));
+        Fill(_largeRows, CheckRows.ForLargeFiles(_largeFiles));
+        if (_largeSummaryKey.Length > 0) BigStatusText.Text = SummaryFor(_largeSummaryKey);
         if (_leftoverSummaryKey.Length > 0) LeftoverStatusText.Text = SummaryFor(_leftoverSummaryKey);
         if (_duplicateSummaryKey.Length > 0) DuplicateStatusText.Text = SummaryFor(_duplicateSummaryKey);
         if (_driverSummaryKey.Length > 0) DriverStatusText.Text = SummaryFor(_driverSummaryKey);
@@ -45,6 +51,7 @@ public partial class MainWindow
     {
         "left" => _leftoverFindings.Count == 0 ? Loc.Instance["Ck_NothingFound"] : Loc.Instance.Format("Ck_LeftDone", _leftoverFindings.Count),
         "dup" => CheckRows.DuplicateSummary(_duplicateGroups.ToList()),
+        "big" => CheckRows.LargeFileSummary(_largeFiles.ToList()),
         _ => CheckRows.DriverSummary(_driverCopies.ToList()),
     };
 
@@ -59,6 +66,8 @@ public partial class MainWindow
         LeftoverScanButton.IsEnabled = idle;
         DupScanButton.IsEnabled = idle;
         DupScanFolderButton.IsEnabled = idle;
+        BigScanButton.IsEnabled = idle;
+        BigScanFolderButton.IsEnabled = idle;
         DriverScanButton.IsEnabled = idle;
         DriverSelectOldButton.IsEnabled = idle;
         DriverDeleteButton.IsEnabled = idle;
@@ -140,6 +149,31 @@ public partial class MainWindow
             return "dup";
         });
     }
+
+    // ---------- Large files: biggest first, read-only ----------
+
+    private async void BigScan_Click(object sender, RoutedEventArgs e) => await ScanLargeFilesAsync(LargeFileFinder.DefaultRoots().ToList());
+
+    private async void BigScanFolder_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = Loc.Instance["Ck_DupFolderPrompt"], UseDescriptionForTitle = true };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrEmpty(dialog.SelectedPath)) return;
+        await ScanLargeFilesAsync(new List<string> { dialog.SelectedPath });
+    }
+
+    private async Task ScanLargeFilesAsync(List<string> roots)
+    {
+        if (roots.Count == 0) return;
+        var progress = new Progress<int>(n => BigStatusText.Text = Loc.Instance.Format("Ck_BigProgress", n));
+        await RunCheckAsync(BigStatusText, async ct =>
+        {
+            _largeFiles = await Task.Run(() => LargeFileFinder.Find(roots, LargeFileFinder.DefaultMinBytes, LargeFileFinder.DefaultMax, ct, progress), ct);
+            Fill(_largeRows, CheckRows.ForLargeFiles(_largeFiles));
+            return _largeSummaryKey = "big";
+        });
+    }
+
+    private void BigOpen_Click(object sender, RoutedEventArgs e) => OpenInExplorer((BigGrid.SelectedItem as LargeFileRow)?.Path);
 
     private async void DriverScan_Click(object sender, RoutedEventArgs e)
     {

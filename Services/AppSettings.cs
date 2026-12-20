@@ -53,16 +53,21 @@ internal sealed class AppSettings
         catch { return new AppSettings(); }
     }
 
-    /// <summary>Written to a temp file first, so a crash mid-write can't leave a half-written settings file.</summary>
+    /// <summary>
+    /// Written to a temp file first, so a crash mid-write can't leave a half-written settings file. The temp file is
+    /// written through a verified handle (see <see cref="SafeAppData"/>), and both names are checked again right
+    /// before the rename, so a link planted in the user-writable folder never receives the settings.
+    /// </summary>
     public void Save(string? path = null)
     {
         try
         {
             path ??= DefaultPath;
-            if (!SafeAppData.IsSafeToWrite(path) || !SafeAppData.IsSafeToWrite(path + ".tmp")) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            if (!SafeAppData.IsSafeToWrite(path) || !SafeAppData.IsSafeToWrite(temp)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (!SafeAppData.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }))) return;
+            if (!SafeAppData.IsSafeToWrite(path) || !SafeAppData.IsSafeToWrite(temp)) return;
             File.Move(temp, path, overwrite: true);
         }
         catch { /* losing a preference must never break the app */ }

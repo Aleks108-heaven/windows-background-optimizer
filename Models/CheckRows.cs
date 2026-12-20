@@ -7,6 +7,9 @@ public sealed record LeftoverRow(string Kind, string Name, string Path, string S
 
 public sealed record DuplicateRow(int Group, string Name, string Folder, string Size, string Modified, string Path);
 
+/// <param name="Bytes">Kept so the Size column sorts by size, not by its text.</param>
+public sealed record LargeFileRow(string Name, string Folder, string Size, long Bytes, string Type, string Modified, string Path);
+
 /// <param name="FolderName">The package's folder in the driver store; ties the row back to its scan result for "Open folder" and "Remove selected".</param>
 public sealed record DriverRow(string Driver, string Version, string Date, string Status, string PublishedName, string Size, string Provider, string FolderName = "");
 
@@ -59,6 +62,19 @@ internal static class CheckRows
         groups.Count == 0
             ? Loc.Instance["Ck_NothingFound"]
             : Loc.Instance.Format("Ck_DupSummary", groups.Count, CleanupService.FormatBytes(groups.Sum(g => g.WastedBytes)));
+
+    public static IReadOnlyList<LargeFileRow> ForLargeFiles(IEnumerable<LargeFile> files) =>
+        files.Select(f => new LargeFileRow(
+                System.IO.Path.GetFileName(f.Path), System.IO.Path.GetDirectoryName(f.Path) ?? "",
+                CleanupService.FormatBytes(f.Bytes), f.Bytes,
+                System.IO.Path.GetExtension(f.Path).TrimStart('.').ToUpperInvariant(),
+                f.ModifiedUtc == default ? None : f.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), f.Path))
+            .ToList();
+
+    public static string LargeFileSummary(IReadOnlyCollection<LargeFile> files) =>
+        files.Count == 0
+            ? Loc.Instance["Ck_NothingFound"]
+            : Loc.Instance.Format("Ck_BigSummary", files.Count, CleanupService.FormatBytes(files.Sum(f => f.Bytes)));
 
     public static string DriverSummary(IReadOnlyCollection<DriverCopy> copies) =>
         copies.Count == 0

@@ -16,8 +16,19 @@ public static class SeverityRules
 {
     public const double CpuWarnPercent = 5;
     public const double CpuDangerPercent = 10;
-    public const long MemoryWarnBytes = 200L * 1024 * 1024;
-    public const long MemoryDangerBytes = 400L * 1024 * 1024;
+    // Memory per process is rated against the installed RAM: 400 MB is a lot on an 8 GB laptop but ordinary for a
+    // browser or code editor on a 32 GB one, where fixed limits painted half the list red for no reason. Warn from 2%
+    // of the RAM and danger from 4%, never below the old 200 MB / 400 MB (so small laptops look as before).
+    public const long MinMemoryWarnBytes = 200L * 1024 * 1024;
+    public const long MinMemoryDangerBytes = 400L * 1024 * 1024;
+
+    private static readonly Lazy<long> Installed = new(() => Services.SystemStats.ReadMemoryDetails()?.TotalBytes ?? 0);
+
+    internal static long WarnFor(long installedBytes) => Math.Max(MinMemoryWarnBytes, installedBytes / 50);
+    internal static long DangerFor(long installedBytes) => Math.Max(MinMemoryDangerBytes, installedBytes / 25);
+
+    public static long MemoryWarnBytes => WarnFor(Installed.Value);
+    public static long MemoryDangerBytes => DangerFor(Installed.Value);
 
     public static Severity Cpu(object? value)
     {
@@ -136,4 +147,22 @@ public class ProtectedToLockGlyphConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
+}
+
+/// <summary>Colour of an Overview verdict line or the status dot; the glyph next to it carries the same meaning.</summary>
+public class HealthLevelBrushConverter : IValueConverter
+{
+    public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var key = value switch
+        {
+            Services.HealthLevel.Good => "GoodBrush",
+            Services.HealthLevel.Warn => "WarnBrush",
+            Services.HealthLevel.Bad => "DangerTextBrush",
+            _ => "TextDimBrush",
+        };
+        return System.Windows.Application.Current?.TryFindResource(key);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }

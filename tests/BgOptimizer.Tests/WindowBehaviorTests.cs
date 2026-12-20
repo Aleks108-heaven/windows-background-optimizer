@@ -198,7 +198,7 @@ public class ProtectedListUiTests : IDisposable
     {
         var groups = ProtectedItems.BuiltInGroups();
 
-        Assert.Equal(7, groups.Count);
+        Assert.Equal(8, groups.Count);
         Assert.All(groups, g => Assert.NotEmpty(g.Names));
         Assert.Equal(groups.Count, groups.Select(g => g.TitleKey).Distinct().Count());
         Assert.All(groups.SelectMany(g => g.Names), n => Assert.False(string.IsNullOrWhiteSpace(n)));
@@ -212,6 +212,8 @@ public class ProtectedListUiTests : IDisposable
     [InlineData("Set_Built_Audio", "*audio*")]      // a rule that matches part of a name is shown as such
     [InlineData("Set_Built_Ai", "ollama")]
     [InlineData("Set_Built_Shell", "msedge")]
+    [InlineData("Set_Built_Games", "steam")]
+    [InlineData("Set_Built_Games", "*anticheat*")]
     public void TheListShowsWhatIsReallyProtected(string group, string name) =>
         Assert.Contains(name, ProtectedItems.BuiltInGroups().Single(g => g.TitleKey == group).Names, StringComparer.OrdinalIgnoreCase);
 

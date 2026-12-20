@@ -29,6 +29,9 @@ internal static class DuplicateFinder
     private const int PartialBytes = 64 * 1024;
     private const FileAttributes CloudOnly = (FileAttributes)0x00400000 | (FileAttributes)0x00040000; // RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN
 
+    /// <summary>A OneDrive-style placeholder: its length is the cloud copy's, it takes no space here and reading it downloads it.</summary>
+    internal static bool IsCloudOnly(FileInfo file) => (file.Attributes & CloudOnly) != 0;
+
     private static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", "node_modules", "$RECYCLE.BIN", "System Volume Information",
@@ -101,7 +104,7 @@ internal static class DuplicateFinder
     }
 
     // Manual walk: a junction/symlink is not entered, and an unreadable folder skips just that folder.
-    private static IEnumerable<FileInfo> Walk(IEnumerable<string> roots, CancellationToken ct)
+    internal static IEnumerable<FileInfo> Walk(IEnumerable<string> roots, CancellationToken ct)
     {
         var pending = new Stack<string>(roots.Where(Directory.Exists).Reverse());
         while (pending.Count > 0)

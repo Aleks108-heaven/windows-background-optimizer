@@ -143,6 +143,9 @@ public partial class MainWindow
         if (IsVisible) PaintLoadPanel(loads);
 
         if (LoadAlertCheck.IsChecked != true) return;
+        // A game or a film at full screen is supposed to load the machine; a tray balloon in the middle of it only gets in
+        // the way. The samples still count, so a load that outlasts the game is reported once it is over.
+        if (_gameName is not null || _fullScreen) return;
         foreach (var id in _loadWatch.Evaluate(DateTime.UtcNow, loads, LoadLimit))
             AnnounceHighLoad(id, loads[id]!.Value);
     }
@@ -172,7 +175,11 @@ public partial class MainWindow
     private void UpdateLoadPressure()
     {
         if (AutoOptimizeOnLoadCheck.IsChecked != true) { _loadPressure.Reset(); return; }
-        _loadPressure.Update(CurrentLoads(), LoadLimit);
+        // The graphics load still raises the alert, but it never makes the app act: slowing background programs takes
+        // nothing off the GPU, and a busy GPU almost always means a game or a video the user is watching, whose
+        // launcher, overlay and driver software must not be slowed (that is what happened on 2026-12-14).
+        var loads = CurrentLoads().Where(kv => kv.Key != "gpu").ToDictionary(kv => kv.Key, kv => kv.Value);
+        _loadPressure.Update(loads, LoadLimit);
     }
 
     private void PaintMeter(LoadMeter m, double? value)
@@ -374,9 +381,10 @@ public partial class MainWindow
     {
         if (!ReferenceEquals(e.OriginalSource, MainTabs)) return;
         // Fresh numbers as soon as the tab opens, rather than after the next 5 s tick: disk/GPU load (Settings), the
-        // battery line (Security), the thermal readout (Power & Cooling). Those are only read while their tab is showing.
+        // battery line and the thermal readout (Power & Cooling). Those are only read while their tab is showing.
         if ((SettingsTab.IsSelected || SecurityTab.IsSelected || PowerTab.IsSelected) && _refreshTimer.IsEnabled) _ = TickAsync();
         // The power plan can be changed elsewhere (Windows settings, MyASUS), so what is shown is read again whenever the tab opens.
         if (PowerTab.IsSelected) { _ = RefreshCpuLimitAsync(); _ = RefreshPowerAsync(); }
+        if (OverviewTab.IsSelected) UpdateOverview(force: true);
     }
 }

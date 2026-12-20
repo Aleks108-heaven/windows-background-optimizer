@@ -107,6 +107,8 @@ public partial class MainWindow : Window
         RefreshSecurity();
         BuildTweaks();
         UpdateSystemStats();
+        InitOverview();
+        UpdateAutoStatus();
 
         Loc.Instance.PropertyChanged += (_, _) => { RefreshSecurity(); BuildTweaks(); };
 
@@ -166,11 +168,11 @@ public partial class MainWindow : Window
         {
             // Enumerating every process is the slow part; it runs off the UI thread so the window never
             // stutters during a refresh. Only the results are applied here. Everything else is read only while
-            // someone can see it: the battery line lives on the Security tab and the thermal readout on the
+            // someone can see it: the battery line and the thermal readout live on the
             // Power & Cooling tab, and disk/GPU load is needed by the Settings tab or by the load alert and optimizer.
             var visible = IsVisible;
             var wantExtraLoad = (visible && SettingsTab.IsSelected) || LoadAlertCheck.IsChecked == true || AutoOptimizeOnLoadCheck.IsChecked == true;
-            var wantBattery = visible && SecurityTab.IsSelected;
+            var wantBattery = visible && PowerTab.IsSelected && HasBattery; // the battery section lives on the Power & Cooling tab
             var wantThermal = visible && PowerTab.IsSelected;
             var (fresh, battery, extra, thermal) = await Task.Run(() =>
                 (_processMonitor.Refresh(),
@@ -187,6 +189,8 @@ public partial class MainWindow : Window
             UpdateLoadPanel();
             UpdateLoadPressure(); // once per refresh, so "several refreshes in a row" means that
             AutoOptimizeTick();
+            FeedSpikes();     // cheap unless the laptop is busy: then it names the busiest program
+            UpdateOverview(); // only does work while the Overview tab is on screen
         }
         catch (Exception ex) { Log(ex.Message); }
         finally { _tickRunning = false; }
@@ -402,7 +406,7 @@ public partial class MainWindow : Window
 
         Loc.Instance.PropertyChanged += (_, _) =>
         {
-            _trayIcon.Text = Loc.Instance["AppTitle"];
+            UpdateAutoStatus(); // the tooltip carries the status line, in the new language
             openItem.Text = Loc.Instance["Tray_Open"];
             exitItem.Text = Loc.Instance["Tray_Exit"];
         };
@@ -623,17 +627,22 @@ public partial class MainWindow : Window
     private void TrimProcesses(List<ProcessEntry> entries)
     {
         if (ViewOnlyBlocks()) return;
-        int ok = 0;
+        int ok = 0, skipped = 0;
         double freed = 0;
+        // Measured, not assumed: the working sets shrink at once, but what matters is how much RAM became available
+        // to other programs (trimmed pages that are still needed come straight back).
+        var before = SystemStats.ReadMemoryDetails();
         foreach (var entry in entries)
         {
             if (entry.IsProtected) { LogBlocked(entry); continue; }
-            var before = entry.MemoryBytes;
             var result = ProcessMonitor.TrimMemory(entry.Pid, entry.Name);
             if (result.Ok) { ok++; freed += double.Parse(result.Args[2].ToString()!, System.Globalization.CultureInfo.CurrentCulture); }
             else if (entries.Count == 1) Log(result);
+            else if (ProtectedItems.IsNeverTouch(entry.Name)) skipped++;
         }
         Log(Loc.Instance.Format("Msg_TrimSummary", ok, freed.ToString("F0")));
+        if (skipped > 0) Log(Loc.Instance.Format("Msg_TrimSkippedProtected", skipped));
+        if (before is { } b && SystemStats.ReadMemoryDetails() is { } a) Log(MemoryEffect.Between(b, a).Describe());
         RefreshProcesses();
     }
 
@@ -709,226 +718,6 @@ public partial class MainWindow : Window
                 if (PriorityPersistence.IsPersisted(entry.Name)) Log(PriorityPersistence.ClearPersistent(entry.Name));
             }
         }
-        RefreshProcesses();
-    }
-
-    // ---------- AI Workload Mode ----------
-
-    // Runs every 2s alongside RefreshProcesses. Only acts when the checkbox is on; entirely
-    // idle-CPU driven (see WorkloadOptimizer), never touches the browser or whatever window
-    // is focused, and only ever uses BelowNormal — never Idle, which is what broke Turnstile.
-    private void AutoOptimizeTick()
-    {
-        var foregroundOwners = ForegroundWindow.GetForegroundPids();
-        // Everything that belongs to the app being used (helpers, Store-app process) is exempt.
-        var foreground = WorkloadOptimizer.ExpandForeground(_processes, foregroundOwners);
-        foreach (var p in _processes)
-        {
-            p.IsForeground = foregroundOwners.Contains(p.Pid);
-            p.IsSuspended = _autoSuspended.ContainsKey(p.Pid);
-        }
-        _workloadOptimizer.UpdateStreaks(_processes, foreground);
-        ReleaseForeground(foreground);
-
-        // Two independent triggers: free RAM under the threshold (the Auto-Optimize switch) and a load held above
-        // the limit (the Settings switch). Either one starts the same gentle action; both must be over to release.
-        var byRam = AutoOptimizeCheck.IsChecked == true;
-        var byLoad = AutoOptimizeOnLoadCheck.IsChecked == true;
-        if (!byRam && !byLoad)
-        {
-            _belowThreshold = false;
-            if (_autoThrottled.Count > 0 || _autoSuspended.Count > 0) RestoreAutoThrottled();
-            return;
-        }
-
-        var ramPressure = false;
-        var ramRecovered = true;
-        var thresholdGb = 2.0;
-        long freeBytes = 0;
-        if (byRam)
-        {
-            // Invariant parsing (accepting a comma too): with the current culture "2.5" reads as 25 in
-            // locales where "." is the thousands separator, which would keep throttling permanently on.
-            if (!double.TryParse(AutoOptimizeThresholdBox.Text.Trim().Replace(',', '.'),
-                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-                    out thresholdGb) || thresholdGb <= 0) thresholdGb = 2;
-            var stats = _systemStats.Sample();
-            // Never more than a third of the installed RAM: a fixed "2 GB" is half of a 4 GB laptop, where free memory
-            // would always be "below the threshold" and Auto-Optimize could never stand down (see RamPolicy).
-            var thresholdBytes = RamPolicy.EffectiveThresholdBytes((long)(thresholdGb * BytesPerGb), stats.TotalMemoryBytes);
-            if (thresholdBytes < (long)(thresholdGb * BytesPerGb) && _cappedThresholdLogged != thresholdGb)
-            {
-                _cappedThresholdLogged = thresholdGb;
-                Log(Loc.Instance.Format("Msg_ThresholdCapped", thresholdGb.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture),
-                    FormatGb(thresholdBytes), FormatGb(stats.TotalMemoryBytes)));
-            }
-            thresholdGb = (double)thresholdBytes / BytesPerGb;
-            freeBytes = stats.TotalMemoryBytes - stats.UsedMemoryBytes;
-            ramPressure = freeBytes < thresholdBytes;
-            ramRecovered = freeBytes > thresholdBytes + HysteresisBytes;
-        }
-        var loadPressure = byLoad && _loadPressure.Active;
-        var loadRecovered = !loadPressure;
-
-        if (ramPressure || loadPressure)
-        {
-            if (!_belowThreshold)
-            {
-                _belowThreshold = true;
-                var why = ramPressure
-                    ? $"Memory pressure: {FormatGb(freeBytes)} GB free is below the {thresholdGb:0.##} GB threshold"
-                    : $"Load pressure: {string.Join(", ", _loadPressure.Causes)} stayed above the {LoadLimit} % limit";
-                ActionLog.Write($"{why}; Auto-Optimize is {(ViewOnlyMode.Enabled ? "only observing (view-only mode)" : "acting")}.");
-            }
-            if (ViewOnlyMode.Enabled)
-            {
-                ReportWhatWouldHappen(foreground); // same candidates, nothing touched
-                return;
-            }
-            foreach (var entry in _workloadOptimizer.GetIdleCandidates(_processes, foreground))
-            {
-                if (_autoThrottled.ContainsKey(entry.Pid)) continue;
-                if (!Enum.TryParse<ProcessPriorityClass>(entry.Priority, out var original)) continue;
-
-                // At most one trim per program per 10 minutes, so a trim that makes RAM look recovered cannot start a loop.
-                if (_workloadOptimizer.ClaimTrim(entry.Pid, DateTime.UtcNow))
-                    ProcessMonitor.TrimMemory(entry.Pid, entry.Name);
-                var result = ProcessMonitor.SetPriority(entry.Pid, entry.Name, ProcessPriorityClass.BelowNormal);
-                if (result.Ok)
-                {
-                    _autoThrottled[entry.Pid] = (entry.Name, original);
-                    Log(Loc.Instance.Format("Msg_AutoThrottled", entry.Name, entry.Pid));
-                }
-            }
-
-            // Freezing is the stronger step the user agreed to for low free RAM; a high load alone never triggers it.
-            if (ramPressure && AllowSuspendCheck.IsChecked == true)
-            {
-                var longIdle = _workloadOptimizer.GetLongIdleCandidates(_processes, foreground);
-                if (longIdle.Count > 0 && !_autoSuspendConsentGiven)
-                {
-                    if (!ConfirmDialog.Show(this, Loc.Instance["Dlg_AutoSuspendTitle"], Loc.Instance["Dlg_AutoSuspendMessage"],
-                            null, danger: true, Loc.Instance["Dlg_Confirm"], Loc.Instance["Dlg_Cancel"]))
-                    {
-                        AllowSuspendCheck.IsChecked = false;
-                        longIdle = new List<ProcessEntry>();
-                    }
-                    else
-                    {
-                        _autoSuspendConsentGiven = true;
-                    }
-                }
-
-                foreach (var entry in longIdle)
-                {
-                    if (_autoSuspended.ContainsKey(entry.Pid)) continue;
-                    var result = ProcessMonitor.SuspendProcess(entry.Pid, entry.Name);
-                    if (result.Ok)
-                    {
-                        _autoSuspended[entry.Pid] = entry.Name;
-                        entry.IsSuspended = true;
-                        PersistSuspended(); // written right after each freeze, so a crash can't strand it
-                        Log(result);
-                    }
-                }
-            }
-
-            SuspendedCountText.Text = _autoSuspended.Count > 0
-                ? Loc.Instance.Format("Lbl_SuspendedCount", _autoSuspended.Count)
-                : "";
-        }
-        else if (ramRecovered && loadRecovered)
-        {
-            if (_belowThreshold)
-            {
-                _belowThreshold = false;
-                ActionLog.Write(byRam
-                    ? $"Memory pressure over: {FormatGb(freeBytes)} GB free; releasing anything Auto-Optimize changed."
-                    : "Load pressure over: every load is back under the limit; releasing anything Auto-Optimize changed.");
-            }
-            _wouldAct.Clear(); // a later episode may name the same processes again
-            RestoreAutoThrottled();
-        }
-    }
-
-    // Edge-detects the free-RAM threshold so the action log records when pressure began and ended
-    // without one line per tick.
-    private bool _belowThreshold;
-
-    // The threshold value for which the "lowered for this PC's RAM" line was last written, so it appears once, not per tick.
-    private double _cappedThresholdLogged;
-
-    private void RestoreAutoThrottled()
-    {
-        foreach (var (pid, (name, priority)) in _autoThrottled)
-            ProcessMonitor.SetPriority(pid, name, priority, undo: true);
-        if (_autoThrottled.Count > 0) Log(Loc.Instance.Format("Msg_AutoRestored", _autoThrottled.Count));
-        _autoThrottled.Clear();
-
-        ResumeAutoSuspended();
-    }
-
-    private void ResumeAutoSuspended()
-    {
-        foreach (var (pid, name) in _autoSuspended.ToList())
-            ResumeOne(pid, name);
-        _autoSuspended.Clear();
-        PersistSuspended();
-        SuspendedCountText.Text = "";
-    }
-
-    private void PersistSuspended() =>
-        SuspendedStore.Save(_autoSuspended.Select(kv => (kv.Key, kv.Value)));
-
-    private void ResumeOne(int pid, string name)
-    {
-        var result = ProcessMonitor.ResumeProcess(pid, name);
-        if (result.Ok) Log(result);
-        var entry = _processes.FirstOrDefault(p => p.Pid == pid);
-        if (entry != null) entry.IsSuspended = false;
-    }
-
-    // Auto-Optimize must never keep holding the app the user just switched to: anything it froze
-    // or slowed that now belongs to the foreground is released immediately, not when RAM recovers.
-    private void ReleaseForeground(HashSet<int> foreground)
-    {
-        var resumed = _autoSuspended.Keys.Where(foreground.Contains).ToList();
-        foreach (var pid in resumed)
-        {
-            ResumeOne(pid, _autoSuspended[pid]);
-            _autoSuspended.Remove(pid);
-        }
-        if (resumed.Count > 0) PersistSuspended();
-        if (resumed.Count > 0)
-            SuspendedCountText.Text = _autoSuspended.Count > 0
-                ? Loc.Instance.Format("Lbl_SuspendedCount", _autoSuspended.Count)
-                : "";
-
-        foreach (var pid in _autoThrottled.Keys.Where(foreground.Contains).ToList())
-        {
-            var (name, priority) = _autoThrottled[pid];
-            ProcessMonitor.SetPriority(pid, name, priority, undo: true);
-            _autoThrottled.Remove(pid);
-        }
-    }
-
-    private void ResumeAllSuspended_Click(object sender, RoutedEventArgs e) => ResumeAutoSuspended();
-
-    // Kills a single memory-hog PID rather than the whole app: safe for browser helper
-    // processes (the browser respawns a fresh one), and blocked outright for anything
-    // protected or interactive by the same rule every other destructive action follows.
-    private void RestartHog_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not ProcessEntry entry) return;
-        if (ViewOnlyBlocks()) return;
-        if (entry.IsProtected) { LogBlocked(entry); return; }
-
-        var items = new List<string> { $"{entry.Name}  —  PID {entry.Pid}, {entry.MemoryDisplay}" };
-        if (!ConfirmDialog.Show(this, Loc.Instance["Dlg_KillTitle"], Loc.Instance["Dlg_KillMessage"], items,
-                danger: true, Loc.Instance["Btn_KillConfirm"], Loc.Instance["Dlg_Cancel"]))
-            return;
-
-        Log(ProcessMonitor.Kill(entry.Pid, entry.Name));
         RefreshProcesses();
     }
 
@@ -1138,6 +927,25 @@ public partial class MainWindow : Window
                 SmbStatusText.Text = Loc.Instance.Format("Sec_SmbLine",
                     Loc.Instance[snapshot.SmbBlocked ? "Sec_Blocked" : "Sec_NotBlocked"]);
 
+                // What this PC already has: a badge per item, only the useful button, and a one-line summary.
+                var fwState = SecurityPosture.Firewall(domain, priv, pub);
+                var winRmState = SecurityPosture.WinRm(snapshot.WinRm.Status, snapshot.WinRm.StartMode);
+                var smbState = SecurityPosture.Smb(snapshot.SmbBlocked);
+                PaintBadge(FirewallBadge, fwState);
+                PaintBadge(WinRmBadge, winRmState);
+                PaintBadge(SmbBadge, smbState);
+                WinRmDisableButton.Visibility = winRmState == PostureState.Done ? Visibility.Collapsed : Visibility.Visible;
+                WinRmEnableButton.Visibility = winRmState == PostureState.Open ? Visibility.Collapsed : Visibility.Visible;
+                SmbBlockButton.Visibility = smbState == PostureState.Done ? Visibility.Collapsed : Visibility.Visible;
+                SmbUnblockButton.Visibility = smbState == PostureState.Open ? Visibility.Collapsed : Visibility.Visible;
+                _securityOpen = new[] { (fwState, "Sec_Firewall"), (winRmState, "Sec_WinRm"), (smbState, "Sec_Smb") }
+                    .Where(x => x.Item1 == PostureState.Open).Select(x => x.Item2).ToList();
+                SecuritySummaryText.Text = _securityOpen.Count == 0
+                    ? "✔ " + Loc.Instance["Sec_SummaryDone"]
+                    : "▲ " + Loc.Instance.Format("Sec_SummaryOpen", string.Join(", ", _securityOpen.Select(k => Loc.Instance[k])));
+                SecuritySummaryText.Foreground = (System.Windows.Media.Brush)FindResource(_securityOpen.Count == 0 ? "GoodBrush" : "WarnBrush");
+                BatterySection.Visibility = HasBattery ? Visibility.Visible : Visibility.Collapsed;
+
                 BlockedAppsCombo.ItemsSource = snapshot.BlockedApps;
                 if (BlockedAppsCombo.Items.Count > 0) BlockedAppsCombo.SelectedIndex = 0;
 
@@ -1151,6 +959,20 @@ public partial class MainWindow : Window
             Log(Loc.Instance.Format("Msg_SecurityRefreshFailed", ex.Message));
         }
         finally { _securityRefreshing = false; }
+    }
+
+    // Hardening items still open on this PC (translation keys), for the Overview verdict; null until first read.
+    private List<string>? _securityOpen;
+
+    private void PaintBadge(System.Windows.Controls.TextBlock badge, PostureState state)
+    {
+        badge.Text = (state switch { PostureState.Done => "✔ ", PostureState.Open => "▲ ", _ => "? " }) + Loc.Instance[SecurityPosture.BadgeKey(state)];
+        badge.Foreground = (System.Windows.Media.Brush)FindResource(state switch
+        {
+            PostureState.Done => "GoodBrush",
+            PostureState.Open => "WarnBrush",
+            _ => "TextFaintBrush",
+        });
     }
 
     // Cheap WMI reads only (no process spawn) - safe to call every 2s so charge % doesn't go stale.

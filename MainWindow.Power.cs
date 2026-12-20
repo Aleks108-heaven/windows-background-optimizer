@@ -201,6 +201,13 @@ public partial class MainWindow
             PowerAdvicePanel.Children.Add(new TextBlock { Text = Loc.Instance["Pw_Reading"], Foreground = faint });
             return;
         }
+        // On an AMD laptop the AMD PMF service sets power limits itself (with the laptop maker's modes, e.g. MyASUS), so
+        // say so before any suggestion: a plan setting changed here is real, but PMF may still decide boost and speed.
+        if (IsAmdPmfRunning())
+            PowerAdvicePanel.Children.Add(new TextBlock
+            {
+                Text = "ℹ " + Loc.Instance["Pw_AmdPmf"], TextWrapping = TextWrapping.Wrap, Foreground = faint, Margin = new Thickness(0, 0, 0, 6),
+            });
         var advice = PowerCatalog.Advise(_powerValues);
         if (advice.Count == 0)
         {
@@ -216,6 +223,13 @@ public partial class MainWindow
                 Foreground = (System.Windows.Media.Brush)FindResource("WarnBrush"), Margin = new Thickness(0, 0, 0, 6),
             });
         }
+    }
+
+    private static bool IsAmdPmfRunning()
+    {
+        var found = System.Diagnostics.Process.GetProcessesByName("amdpmfservice");
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
     }
 
     /// <summary>"plugged in: 15 min, on battery: 5 min" (or just the one value on a PC without a battery).</summary>

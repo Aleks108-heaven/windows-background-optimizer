@@ -21,6 +21,35 @@ internal static class ForegroundWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumChildWindows(IntPtr hWndParent, EnumChildProc lpEnumFunc, IntPtr lParam);
 
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    /// <summary>
+    /// Every PID that owns a visible top-level window (minimized ones included). Such a program must never be frozen:
+    /// its window would turn "Not responding" and Windows would offer to close it.
+    /// </summary>
+    public static HashSet<int> GetPidsWithVisibleWindows()
+    {
+        var pids = new HashSet<int>();
+        EnumWindows((hWnd, _) =>
+        {
+            if (IsWindowVisible(hWnd))
+            {
+                GetWindowThreadProcessId(hWnd, out var pid);
+                if (pid != 0) pids.Add((int)pid);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return pids;
+    }
+
     /// <summary>
     /// Every PID that owns the foreground window or a window inside it. A Store (UWP) app's
     /// top-level window belongs to ApplicationFrameHost while the app's own process owns a

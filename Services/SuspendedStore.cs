@@ -35,9 +35,9 @@ internal static class SuspendedStore
                 catch { /* already gone: nothing to thaw later */ }
             }
 
-            if (items.Count == 0) { if (File.Exists(path)) File.Delete(path); return; }
+            if (items.Count == 0) { SafeAppData.Delete(path); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(items));
+            SafeAppData.WriteAllText(path, JsonSerializer.Serialize(items));
         }
         catch { /* best effort: a failed save must never break the optimize tick */ }
     }
@@ -67,7 +67,7 @@ internal static class SuspendedStore
             }
             catch { /* exited, or not accessible: nothing to resume */ }
         }
-        try { if (SafeAppData.IsSafeToWrite(path) && File.Exists(path)) File.Delete(path); } catch { }
+        SafeAppData.Delete(path);
         return resumed;
     }
 }

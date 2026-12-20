@@ -14,8 +14,19 @@ internal sealed class LoadPressure
     /// <summary>Points under the limit that every load must reach before the pressure counts as over.</summary>
     public const int ReleaseMargin = 5;
 
+    /// <summary>
+    /// Refreshes (about 5 minutes at the 5 s refresh) after an episode ends before a new one may start. A load that
+    /// hovers around the limit otherwise starts and ends an episode every minute or two, and each start slows and trims
+    /// the same programs again (the action log of 2026-12-14 shows exactly that while a game ran).
+    /// </summary>
+    public const int RearmSamples = 60;
+
     private readonly Dictionary<string, int> _over = new(StringComparer.OrdinalIgnoreCase);
     private int _calm;
+    private int _rearm;
+
+    /// <summary>True while a finished episode is still too recent for a new one to start.</summary>
+    public bool CoolingDown => _rearm > 0;
 
     public bool Active { get; private set; }
 
@@ -35,7 +46,11 @@ internal sealed class LoadPressure
             if (v > releaseBelow) allCalm = false;
         }
 
-        if (!Active)
+        if (!Active && _rearm > 0)
+        {
+            _rearm--;
+        }
+        else if (!Active)
         {
             var causes = _over.Where(kv => kv.Value >= SustainedSamples).Select(kv => kv.Key).OrderBy(n => n, StringComparer.Ordinal).ToList();
             if (causes.Count > 0)
@@ -48,16 +63,21 @@ internal sealed class LoadPressure
         else
         {
             _calm = allCalm ? _calm + 1 : 0;
-            if (_calm >= SustainedSamples) Reset();
+            if (_calm >= SustainedSamples)
+            {
+                Reset();
+                _rearm = RearmSamples; // an episode that ended on its own: wait before the next one may start
+            }
         }
         return Active;
     }
 
-    /// <summary>Forgets everything, e.g. when the limit changes or the feature is switched off.</summary>
+    /// <summary>Forgets everything, e.g. when the limit changes or the feature is switched off (no wait afterwards).</summary>
     public void Reset()
     {
         _over.Clear();
         _calm = 0;
+        _rearm = 0;
         Active = false;
         Causes = Array.Empty<string>();
     }

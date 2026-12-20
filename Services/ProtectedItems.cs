@@ -95,10 +95,62 @@ internal static class ProtectedItems
     {
         "wlanext", "dasHost", "WUDFCompanionHost", "NgcIso", "BioIso", "LsaIso", "SgrmBroker",
         "amdpmfservice", "amdpmfserviceuser", "atieclxx", "atiesrxx",
+        // AMD Crash Defender recovers the Radeon driver after a GPU fault instead of a black screen; the provisioning
+        // service installs the driver's per-platform packages. Both seen running on the Ryzen AI work laptop.
+        "amdfendrsr", "AmdPpkgSvc",
         "esif_uf", "igfxCUIService", "igfxEM", "igfxext", "igfxextN", "IntelCpHDCPSvc", "IntelCpHeciSvc", "jhi_service", "ibtsiva",
     };
 
     public static bool IsPlatformHelper(string processName) => PlatformHelperNames.Contains(StripExe(processName));
+
+    // Game launchers, their overlays and anti-cheat, and the graphics-driver software a game talks to while it runs.
+    // A running game depends on all of them: the Steam client answers the game's Steam API calls, the overlay process
+    // draws inside the game, anti-cheat must answer its driver in time, and the Radeon/GeForce/Intel software hosts
+    // the driver's recording, overlay and per-game profile services. They sit near 0% CPU between those calls, so the
+    // idle detector picked them while a game ran: the action log of 2026-12-14 shows steam, steamwebhelper,
+    // gameoverlayui64, AMDRSServ and AMDRSSrcExt slowed and trimmed again and again while Euro Truck Simulator 2 ran
+    // (it crashed in that hour). Slowing them gains nothing (the game's load is on the GPU), so the app never slows,
+    // trims or freezes them, by any route, with no override.
+    public static readonly HashSet<string> GameSupportNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Steam
+        "steam", "steamwebhelper", "steamservice", "steamerrorreporter", "steamerrorreporter64", "gameoverlayui", "gameoverlayui64",
+        // Epic, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, Xbox / Microsoft gaming
+        "EpicGamesLauncher", "EpicWebHelper", "EpicOnlineServicesHost", "EpicOnlineServicesUserHelper",
+        "GalaxyClient", "GalaxyClientService", "GalaxyCommunication", "GOG Galaxy Notifications Renderer",
+        "EADesktop", "EABackgroundService", "EALocalHostSvc", "EAConnect_microsoft", "Origin", "OriginWebHelperService",
+        "UbisoftConnect", "upc", "UplayWebCore", "UbisoftGameLauncher", "UbisoftGameLauncher64",
+        "Battle.net", "BlizzardBrowser", "RiotClientServices", "RiotClientUx", "RiotClientUxRender", "vgc", "vgtray",
+        "RockstarService", "SocialClubHelper",
+        "XboxPcApp", "XboxPcAppFT", "XboxGameBarWidgets", "GameBar", "GameBarFTServer", "GameBarPresenceWriter",
+        "gamingservices", "gamingservicesnet", "GamingServicesUI",
+        // Anti-cheat
+        "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "FACEIT", "faceitservice",
+        // Graphics-driver software (AMD Radeon, NVIDIA, Intel Arc/Iris)
+        "AMDRSServ", "AMDRSSrcExt", "RadeonSoftware", "AMDSoftwareInstaller", "amdow", "cncmd", "AMDRadeonSoftware",
+        "NVIDIA app", "NVIDIA Overlay", "NVIDIA Share", "NVIDIA Web Helper", "nvcontainer", "NVDisplay.Container",
+        "nvsphelper64", "NvBroadcast.Container", "IntelGraphicsSoftware", "IntelGraphicsSoftware.Service", "IGCC", "IGCCTray",
+    };
+
+    private static readonly string[] GameSupportFragments = { "anticheat", "battleye" };
+
+    public static bool IsGameSupport(string processName)
+    {
+        var name = StripExe(processName);
+        if (GameSupportNames.Contains(name)) return true;
+        foreach (var fragment in GameSupportFragments)
+            if (name.Contains(fragment, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // Games running right now (see GameDetector), by exe name. Unlike the fixed lists this changes while the app runs,
+    // so the window replaces it on every refresh; replaced as a whole, so a reader on another thread sees a complete set.
+    private static volatile HashSet<string> _runningGames = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void SetRunningGames(IEnumerable<string> names) =>
+        _runningGames = new HashSet<string>(names.Select(StripExe), StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsRunningGame(string processName) => _runningGames.Contains(StripExe(processName));
 
     // The user's own "never touch" list (Settings), for corporate agents and anything else only they know about.
     // Replaced as a whole, never edited in place, so a reader on another thread always sees a complete set.
@@ -147,6 +199,7 @@ internal static class ProtectedItems
             ("Set_Built_Audio", Sorted(AudioProcessNames.Concat(AudioNameFragments.Select(f => $"*{f}*")))),
             ("Set_Built_Ai", Sorted(AiToolProcessNames.Concat(AiNameFragments.Select(f => $"*{f}*")))),
             ("Set_Built_Shell", Sorted(InteractiveProcessNames)),
+            ("Set_Built_Games", Sorted(GameSupportNames.Concat(GameSupportFragments.Select(f => $"*{f}*")))),
         };
     }
 
@@ -176,6 +229,8 @@ internal static class ProtectedItems
     public static string? NeverTouchMessageKey(string processName) =>
         IsAiTool(processName) ? "Msg_ProcessAiTool"
         : IsPlatformHelper(processName) ? "Msg_ProcessPlatform"
+        : IsRunningGame(processName) ? "Msg_ProcessGame"
+        : IsGameSupport(processName) ? "Msg_ProcessGameSupport"
         : IsUserProtected(processName) ? "Msg_ProcessUserProtected"
         : null;
 
@@ -244,6 +299,10 @@ internal static class ProtectedItems
         "DeviceInstall", "DcomLaunch", "SystemEventsBroker", "TimeBrokerSvc",
         "PcaSvc", "shpamsvc", "StateRepository", "InstallService",
         "Sense", "WdNisSvc", "wscsvc",
+        // AMD laptop platform: PMF sets the power and thermal limits (and reacts to plugging in / unplugging), External
+        // Events delivers display and power-button events to the driver, Crash Defender recovers the GPU driver. Disabled,
+        // the laptop runs hot or slow, misses power-source changes, or shows a black screen after a driver fault.
+        "amdpmfservice", "AMD External Events Utility", "AMD Crash Defender Service",
         // Owned by TrustedInstaller: WMI's ChangeStartMode returns access-denied (code 2)
         // for this even when running as admin, so it's blocked before we bother trying.
         "BrokerInfrastructure",

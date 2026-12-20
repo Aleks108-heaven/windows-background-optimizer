@@ -77,6 +77,25 @@ internal static class CleanupService
                 Path.Combine(local, "NuGet", "v3-cache"),
                 Path.Combine(profile, "scoop", "cache"),
             }, new[] { "*" }, 0, false),
+            // Updates Windows Update has downloaded. Only files older than 10 days: anything newer may belong to an update
+            // that is still being installed; an old one that is still needed is simply downloaded again.
+            new CleanupTarget("UpdateCache", () => new[] { Path.Combine(windows, "SoftwareDistribution", "Download") }, new[] { "*" }, 10, false),
+            // Delivery Optimization's peer cache (update pieces kept to share); Windows refills it as needed.
+            new CleanupTarget("DeliveryCache", () => new[]
+            {
+                Path.Combine(windows, "ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows", "DeliveryOptimization", "Cache"),
+            }, new[] { "*" }, 3, false),
+            // Web caches of game launchers and chat apps (their embedded browsers); never game files, saves or settings.
+            new CleanupTarget("AppCache", () => new[]
+            {
+                Path.Combine(local, "Steam", "htmlcache", "Default", "Cache"),
+                Path.Combine(local, "Steam", "htmlcache", "Default", "Code Cache"),
+                Path.Combine(local, "Steam", "htmlcache", "Default", "GPUCache"),
+                Path.Combine(roaming, "discord", "Cache"),
+                Path.Combine(roaming, "discord", "Code Cache"),
+                Path.Combine(roaming, "discord", "GPUCache"),
+                Path.Combine(local, "EpicGamesLauncher", "Saved", "webcache"),
+            }, new[] { "*" }, 0, false),
         };
     }
 

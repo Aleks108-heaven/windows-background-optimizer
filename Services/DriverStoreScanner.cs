@@ -11,9 +11,11 @@ internal enum DriverCopyStatus { NewestInUse, OlderInUse, NewestUnused, OlderUnu
 
 /// <param name="InfName">The package's original INF name (e.g. "netwtw10.inf"); two packages with the same one are copies of one driver.</param>
 /// <param name="PublishedName">Name Windows gave it in the driver store (oem12.inf); null for inbox drivers.</param>
+/// <param name="IsExtension">An extension INF (Class = Extension): it adds to a device's base driver instead of replacing it,
+/// so it is never a copy of a base driver with the same INF name (AMD ships amdafd.inf as both).</param>
 internal sealed record DriverPackage(
     string FolderName, string InfName, string Architecture, string? PublishedName,
-    DateTime? Date, Version? Version, string Provider, long Bytes);
+    DateTime? Date, Version? Version, string Provider, long Bytes, bool IsExtension = false);
 
 internal sealed record DriverCopy(DriverPackage Package, DriverCopyStatus Status);
 
@@ -32,6 +34,13 @@ internal static class DriverStoreScanner
         @"^\s*DriverVer\s*=\s*(?<m>\d{1,2})/(?<d>\d{1,2})/(?<y>\d{4})\s*(?:,\s*(?<v>[\d.]+))?",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
+    // "Class = Extension" or the Extension class GUID in [Version].
+    private static readonly Regex ExtensionClass = new(
+        @"^\s*(Class\s*=\s*""?Extension""?\s*(;.*)?$|ClassGuid\s*=\s*\{?e2f84ce7-8efa-411c-aa69-97454ca4cb57\}?)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+    internal static bool IsExtensionInf(string infText) => ExtensionClass.IsMatch(infText);
+
     private static readonly Regex ProviderLine = new(
         @"^\s*Provider\s*=\s*(?<p>[^;\r\n]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
@@ -42,6 +51,8 @@ internal static class DriverStoreScanner
     {
         var published = ReadPublishedNamesByHash(ct);
         var inUse = ReadInUseInfNames();
+        // Extension drivers a device uses are not in the WMI list above; without them an extension in use looked unused.
+        inUse.UnionWith(DeviceExtensions.InUseExtensionInfs());
         var packages = new List<DriverPackage>();
 
         IEnumerable<DirectoryInfo> folders;
@@ -67,7 +78,7 @@ internal static class DriverStoreScanner
             var (date, version) = ParseDriverVer(text);
             packages.Add(new DriverPackage(
                 folder.Name, parsed.Value.Inf, parsed.Value.Arch, published.GetValueOrDefault(hash),
-                date, version, ParseProvider(text), FolderSize(folder.FullName, ct)));
+                date, version, ParseProvider(text), FolderSize(folder.FullName, ct), IsExtensionInf(text)));
         }
 
         return FindDuplicates(packages, inUse);
@@ -107,14 +118,14 @@ internal static class DriverStoreScanner
     }
 
     /// <summary>
-    /// Groups packages that are copies of one driver (same INF name and architecture), newest first, and
+    /// Groups packages that are copies of one driver (same INF name, architecture and kind: base or extension), newest first, and
     /// labels each by whether a device uses it. Drivers stored once are not duplicates and are left out.
     /// </summary>
     internal static IReadOnlyList<DriverCopy> FindDuplicates(IEnumerable<DriverPackage> packages, ISet<string> inUseInfNames)
     {
         var result = new List<DriverCopy>();
         var groups = packages
-            .GroupBy(p => (p.InfName.ToLowerInvariant(), p.Architecture.ToLowerInvariant()))
+            .GroupBy(p => (p.InfName.ToLowerInvariant(), p.Architecture.ToLowerInvariant(), p.IsExtension))
             .Where(g => g.Count() > 1)
             .OrderBy(g => g.Key.Item1, StringComparer.Ordinal);
 

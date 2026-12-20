@@ -86,16 +86,50 @@ public class TweakManager
         // Security: stops this PC accepting Windows Remote Assistance invitations (Quick Assist and other tools are separate).
         new("RemoteAssist", true,
             new RegValue(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Remote Assistance", "fAllowToGetHelp", 0, 1)),
+
+        // 1.6. Privacy: Recall saves screen snapshots on Copilot+ PCs (the Ryzen AI work laptop is one); activity history
+        // keeps a timeline of what was opened. Both are documented Windows policies.
+        new("Recall", false,
+            User(@"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1, null)),
+        new("ActivityHistory", true,
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0, null),
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities", 0, null)),
+        // Suggestions: tips and app promotions in Start, and "fun facts" on the lock screen.
+        new("StartRecommendations", false,
+            User($@"{CV}\Explorer\Advanced", "Start_IrisRecommendations", 0, null)),
+        new("LockScreenTips", false,
+            User($@"{CV}\ContentDeliveryManager", "SubscribedContent-338387Enabled", 0, 1)),
+        // Background: Edge keeps running after its window closes (background mode) and preloads at sign-in (startup boost);
+        // Widgets runs its own WebView2 feed. Both are browser/Windows policies, so Edge then says it is "managed".
+        new("EdgeBackground", true,
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, null),
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, null)),
+        new("Widgets", true,
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, null)),
+        new("Transparency", false,
+            User($@"{CV}\Themes\Personalize", "EnableTransparency", 0, 1)),
+        // Explorer: open on "This PC" instead of Home; "End task" in a taskbar button's right-click menu, the quickest
+        // way to close a frozen app without Task Manager.
+        new("LaunchToThisPc", false,
+            User($@"{CV}\Explorer\Advanced", "LaunchTo", 1, null)),
+        new("TaskbarEndTask", false,
+            User($@"{CV}\Explorer\Advanced\TaskbarDeveloperSettings", "TaskbarEndTask", 1, null)),
+        // Security: no AutoRun from any drive (USB sticks, discs); no LLMNR, the old name lookup an attacker on the same
+        // Wi-Fi can answer to collect password hashes (local names still resolve through DNS and mDNS).
+        new("AutoRun", true,
+            new RegValue(RegistryHive.LocalMachine, $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoDriveTypeAutoRun", 255, null)),
+        new("Llmnr", true,
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast", 0, null)),
     };
 
     /// <summary>The headings the Tweaks tab shows (Tw_Group_{name}) and which tweak sits under which, in order. Every tweak is in exactly one.</summary>
     public static readonly IReadOnlyList<(string Group, string[] Ids)> Groups = new (string, string[])[]
     {
-        ("Privacy", new[] { "Telemetry", "AdId", "Feedback", "ErrorReporting", "StartTracking" }),
-        ("Suggestions", new[] { "Suggestions", "SuggestedApps", "SettingsNags", "WebSearch", "SearchHistory" }),
-        ("Background", new[] { "BackgroundApps", "GameDvr", "StartupDelay", "DeliveryOpt" }),
-        ("Explorer", new[] { "ShowExtensions", "QuickAccess", "SyncAds" }),
-        ("Security", new[] { "RemoteAssist" }),
+        ("Privacy", new[] { "Telemetry", "AdId", "Feedback", "ErrorReporting", "StartTracking", "Recall", "ActivityHistory" }),
+        ("Suggestions", new[] { "Suggestions", "SuggestedApps", "SettingsNags", "WebSearch", "SearchHistory", "StartRecommendations", "LockScreenTips" }),
+        ("Background", new[] { "BackgroundApps", "GameDvr", "StartupDelay", "DeliveryOpt", "EdgeBackground", "Widgets", "Transparency" }),
+        ("Explorer", new[] { "ShowExtensions", "QuickAccess", "SyncAds", "LaunchToThisPc", "TaskbarEndTask" }),
+        ("Security", new[] { "RemoteAssist", "AutoRun", "Llmnr" }),
     };
 
     public static Tweak Get(string id) => Tweaks.First(t => t.Id == id);

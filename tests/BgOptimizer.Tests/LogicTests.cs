@@ -185,8 +185,10 @@ public class ProcessMonitorTests
     [Fact]
     public void ProcessEntrySeverityHogRulesMatch()
     {
-        var hog = new ProcessEntry { Name = "x", MemoryBytes = 500L << 20 };
-        var protectedHog = new ProcessEntry { Name = "svchost", IsProtected = true, MemoryBytes = 500L << 20 };
+        var size = BgOptimizer.Converters.SeverityRules.MemoryDangerBytes + (100L << 20); // the limit scales with the installed RAM (1.6)
+        var hog = new ProcessEntry { Name = "x", MemoryBytes = size };
+        var protectedHog = new ProcessEntry { Name = "svchost", IsProtected = true, MemoryBytes = size };
+        Assert.False(new ProcessEntry { Name = "x", MemoryBytes = BgOptimizer.Converters.SeverityRules.MemoryDangerBytes - 1 }.IsHog);
         Assert.True(hog.IsHog);
         Assert.False(protectedHog.IsHog);
     }
