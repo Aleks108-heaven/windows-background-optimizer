@@ -165,4 +165,29 @@ public class SignatureTests : IDisposable
         Assert.Null(AgentTracer.BlockReason("svchost", Path.Combine(_dir, "svchost.exe")));     // a fake svchost can be stopped
         Assert.NotNull(AgentTracer.BlockReason("svchost", Path.Combine(System32, "svchost.exe")));
     }
+
+    [Fact]
+    public void UserWritableCornersOfWindowsAndDotDotPathsAreNotTrusted()
+    {
+        Assert.False(SignatureCheck.InAdminOnlyFolder(Path.Combine(System32, "Tasks", "x.exe")));
+        Assert.False(SignatureCheck.InAdminOnlyFolder(Path.Combine(System32, "spool", "drivers", "color", "x.exe")));
+        Assert.True(SignatureCheck.InAdminOnlyFolder(Path.Combine(System32, "notepad.exe")));
+        var platform = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Windows Defender", "Platform");
+        Assert.False(LookAlike.IsDefenderPlace(platform + @"\..\..\..\..\Users\Public\MsMpEng.exe"));
+        Assert.False(SignatureCheck.InAdminOnlyFolder(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\..\Users\Public\x.exe"));
+    }
+
+    [Fact]
+    public void OnlyTheRealFileIsThisAppOrMicrosoftsSecurityEntry()
+    {
+        Assert.False(StartupSafety.IsThisAppFile(Path.Combine(_dir, "BgOptimizer.exe")));
+        Assert.True(StartupSafety.IsThisAppFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Background Optimizer", "BgOptimizer.exe")));
+        // Named like Windows Security but runs a Microsoft-signed program from elsewhere (the test host), or a script host, or a network file.
+        var signedCopy = Path.Combine(_dir, "health.exe");
+        File.Copy(SignedExe, signedCopy); // Microsoft-signed, but not in Windows' or Defender's folders
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("SecurityHealth", signedCopy));
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", Path.Combine(System32, "WindowsPowerShell", "v1.0", "powershell.exe")));
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", @"\\server\share\ekrn.exe"));
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", Path.Combine(System32, "cmd.exe"))); // a host, even inside System32
+    }
 }

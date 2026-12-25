@@ -18,7 +18,7 @@ internal static class AgentWatch
     public sealed record Item(string Key, string Kind, string Name, string? Path, string Command);
 
     /// <summary>Marks keys of this format, so a list remembered by an older format is replaced quietly instead of reported.</summary>
-    public const string Version = "v2|";
+    public const string Version = "v3|";
 
     // Programs that run whatever their arguments say: their own signature is Microsoft's whatever they run.
     private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
@@ -33,19 +33,27 @@ internal static class AgentWatch
         foreach (var e in startup)
         {
             // The whole command (a Run value's arguments, a task's arguments), so changing what an existing entry runs is new too.
-            var command = e.Source == StartupSource.ScheduledTask ? $"{e.TargetPath} {e.Arguments}".Trim() : e.Command;
-            yield return new Item(Version + $"{e.Source}|{e.Name}|{command}|{e.TargetPath}".ToLowerInvariant(), e.SourceDisplay, e.Name,
+            var command = e.Source == StartupSource.ScheduledTask ? e.Arguments ?? e.TargetPath ?? e.Command : $"{e.Command} {e.Arguments}".Trim();
+            yield return new Item(Key($"{e.Source}|{e.Name}|{command}|{e.TargetPath}"), e.SourceDisplay, e.Name,
                 IsHost(e.TargetPath) ? null : e.TargetPath, command);
         }
         foreach (var s in services)
         {
             var command = s.CommandLine ?? s.ExePath ?? "";
-            var isSvchost = s.ExePath?.EndsWith(@"\svchost.exe", StringComparison.OrdinalIgnoreCase) == true;
-            yield return new Item(Version + $"svc|{s.Name}|{command}|{s.ServiceDll}".ToLowerInvariant(), "Service", s.DisplayName,
+            // Only the real svchost (in Windows' folder) is a shared host whose DLL is what matters; any other file named so is judged itself.
+            var isSvchost = s.ExePath is not null && string.Equals(System.IO.Path.GetFileName(s.ExePath), "svchost.exe", StringComparison.OrdinalIgnoreCase)
+                            && LookAlike.IsInWindowsPlace(s.ExePath);
+            yield return new Item(Key($"svc|{s.Name}|{command}|{s.ServiceDll}"), "Service", s.DisplayName,
                 isSvchost ? s.ServiceDll : IsHost(s.ExePath) ? null : s.ExePath,
                 s.ServiceDll is null ? command : $"{command} → {s.ServiceDll}");
         }
     }
+
+    /// <summary>
+    /// Only a hash is remembered: the registry key is readable by every user, and a command line can hold a password or token.
+    /// </summary>
+    internal static string Key(string material) =>
+        Version + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(material.ToLowerInvariant())));
 
     /// <returns>The items not in the remembered set: none the first time, or when the set is from an older format.</returns>
     public static List<Item> NewSince(IReadOnlyCollection<string>? known, IEnumerable<Item> now) =>

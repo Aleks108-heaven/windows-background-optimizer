@@ -58,10 +58,21 @@ internal static class SignatureCheck
         catch { return new(SignatureStatus.Unknown, null); }
     }
 
-    internal static bool InAdminOnlyFolder(string path) =>
-        new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.System }
-            .Select(Environment.GetFolderPath)
-            .Any(folder => folder.Length > 0 && PathProbe.IsUnder(path, folder));
+    /// <summary>
+    /// Program Files (both), and files directly in System32 or SysWOW64. Not System32's subfolders: some of them
+    /// (Tasks, spool\drivers\color, ...) can be written by any user.
+    /// </summary>
+    internal static bool InAdminOnlyFolder(string path)
+    {
+        string full;
+        try { full = Path.GetFullPath(path); } catch { return false; }
+        var dir = Path.GetDirectoryName(full)?.TrimEnd('\\') ?? "";
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var wow = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SysWOW64");
+        if (string.Equals(dir, system, StringComparison.OrdinalIgnoreCase) || string.Equals(dir, wow, StringComparison.OrdinalIgnoreCase)) return true;
+        return new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
+            .Select(Environment.GetFolderPath).Any(folder => folder.Length > 0 && PathProbe.IsUnder(full, folder));
+    }
 
     private static SignatureInfo VerifyUncached(string path)
     {
@@ -289,6 +300,8 @@ internal static class LookAlike
         "veeamagent" => ["Veeam"],
         "acronisagent" => ["Acronis"],
         "sfc" or "msmpengcp" => ["Microsoft"],
+        "egui" => ["ESET"],
+        "avgui" or "avast" => ["Gen Digital", "Avast", "AVG"],
         _ => [],
     };
 
@@ -300,6 +313,8 @@ internal static class LookAlike
     internal static bool IsDefenderPlace(string? path)
     {
         if (string.IsNullOrEmpty(path)) return false;
+        try { path = Path.GetFullPath(path); } catch { return false; } // "...\Platform\..\..\Users\x" is not inside
+
         var data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
@@ -332,10 +347,7 @@ internal static class LookAlike
         string[] exact = { windows, system, wow, Path.Combine(system, "wbem"), Path.Combine(wow, "wbem") };
         if (exact.Any(f => string.Equals(folder, f, StringComparison.OrdinalIgnoreCase))) return true;
 
-        var data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        return PathProbe.IsUnder(path, Path.Combine(data, "Microsoft", "Windows Defender", "Platform"))
-               || PathProbe.IsUnder(path, Path.Combine(pf, "Windows Defender"));
+        return IsDefenderPlace(path);
     }
 
     public static void Flag(int pid, DateTime startTime) => Flagged[pid] = startTime;

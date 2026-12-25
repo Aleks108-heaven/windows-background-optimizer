@@ -350,4 +350,35 @@ public class AgentTests
         Assert.Empty(AgentWatch.NewSince(new HashSet<string> { "service|old|format" }, after)); // older format: re-remembered, not reported
         Assert.False(AgentWatch.IsCurrent(new HashSet<string> { "service|old|format" }));
     }
+
+    [Fact]
+    public void TheRememberedListHoldsHashesEveryTaskActionAndOnlyTheRealSvchost()
+    {
+        var run = new StartupEntry { Name = "Up", Command = @"C:\x\a.exe --token=SECRET123", TargetPath = @"C:\x\a.exe", Source = StartupSource.RegistryRunHkcu };
+        var key = Assert.Single(AgentWatch.Items([run], [])).Key;
+        Assert.StartsWith(AgentWatch.Version, key);
+        Assert.DoesNotContain("secret", key, StringComparison.OrdinalIgnoreCase);
+
+        StartupEntry Task(string actions) => new() { Name = "T", Command = @"\T", TargetPath = @"C:\x\a.exe", Arguments = actions, Source = StartupSource.ScheduledTask };
+        var before = AgentWatch.Items([Task(@"C:\x\a.exe ; C:\x\b.exe")], []).Select(i => i.Key).ToHashSet();
+        Assert.Single(AgentWatch.NewSince(before, AgentWatch.Items([Task(@"C:\x\a.exe ; C:\evil\c.exe")], []))); // second action changed
+
+        var fake = S("Svc", 1, @"C:\Users\Public\svchost.exe") with { ServiceDll = @"C:\x\y.dll" };
+        Assert.Equal(@"C:\Users\Public\svchost.exe", Assert.Single(AgentWatch.Items([], [fake])).Path); // judged itself, not by a DLL
+    }
+
+    [Fact]
+    public void AScriptsContentIsPartOfWhatIsRemembered()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"bgopt-{Guid.NewGuid():N}.cmd");
+        try
+        {
+            File.WriteAllText(path, "echo one");
+            var a = StartupManager.ContentHash(path);
+            File.WriteAllText(path, "echo two");
+            Assert.NotEqual(a, StartupManager.ContentHash(path));
+            Assert.StartsWith("sha256:", a);
+        }
+        finally { File.Delete(path); }
+    }
 }

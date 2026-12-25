@@ -43,6 +43,27 @@ internal static class CommandPath
         path.Length > 2 && ((char.IsLetter(path[0]) && path[1] == ':') || path.StartsWith(@"\\", StringComparison.Ordinal))
         && !path.StartsWith(@"\\?\", StringComparison.Ordinal);
 
+    /// <summary>The arguments a .lnk shortcut passes, read the same way as its target; null if unreadable.</summary>
+    public static string? ShortcutArguments(string lnkPath)
+    {
+        object? shell = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("WScript.Shell");
+            if (type == null) return null;
+            shell = Activator.CreateInstance(type);
+            dynamic link = ((dynamic)shell!).CreateShortcut(lnkPath);
+            string args = link.Arguments;
+            return string.IsNullOrWhiteSpace(args) ? null : args;
+        }
+        catch { return null; }
+        finally
+        {
+            if (shell != null && System.Runtime.InteropServices.Marshal.IsComObject(shell))
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(shell);
+        }
+    }
+
     /// <summary>The file a .lnk shortcut points to, read through the shell's scripting object (no process is started); null if unreadable.</summary>
     public static string? ShortcutTarget(string lnkPath)
     {

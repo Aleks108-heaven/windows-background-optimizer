@@ -71,6 +71,12 @@ public class StartupManager
             _ => CommandPath.ExtractFilePath(entry.Command),
         };
 
+        // What a Startup-folder item really runs, for the new-agent watch: a shortcut's arguments, or a script's content.
+        if (entry.Source is StartupSource.StartupFolderUser or StartupSource.StartupFolderCommon && entry.Arguments is null)
+            entry.Arguments = entry.Command.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+                ? CommandPath.ShortcutArguments(entry.Command)
+                : ContentHash(entry.Command);
+
         if (entry.TargetPath != null)
         {
             entry.TargetMissing = PathProbe.DriveIsPresent(entry.TargetPath) && PathProbe.IsMissing(entry.TargetPath);
@@ -450,15 +456,35 @@ public class StartupManager
         return null;
     }
 
+    /// <summary>Every program the task starts, with its arguments ("a.exe -x ; b.exe"), not only the first.</summary>
     private static string? FirstActionArguments(dynamic task)
     {
+        var parts = new List<string>();
         try
         {
             foreach (dynamic action in task.Definition.Actions)
-                if (!string.IsNullOrWhiteSpace(action.Path as string)) return action.Arguments as string;
+            {
+                string? path = action.Path as string;
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                parts.Add($"{path.Trim()} {action.Arguments as string}".Trim());
+            }
         }
         catch (Exception) { /* unreadable definition */ }
-        return null;
+        return parts.Count == 0 ? null : string.Join(" ; ", parts);
+    }
+
+    /// <summary>A small file's SHA-256 (a script in the Startup folder), so a changed script counts as new; null when unreadable or large.</summary>
+    internal static string? ContentHash(string file)
+    {
+        try
+        {
+            if (!PathProbe.IsOnLocalFixedDrive(file)) return null;
+            var info = new FileInfo(file);
+            if (!info.Exists || info.Length > 4 * 1024 * 1024) return null;
+            using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        }
+        catch { return null; }
     }
 
     internal static bool IsMicrosoftTaskPath(string taskPath) =>
