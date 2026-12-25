@@ -15,7 +15,8 @@ internal static class AgentWatch
     /// <param name="Path">The file whose signature says who made it; null when the entry runs a script or DLL host (then the host's
     /// Windows signature would say nothing about what it runs).</param>
     /// <param name="Command">What it really runs, arguments included, for the log.</param>
-    public sealed record Item(string Key, string Kind, string Name, string? Path, string Command);
+    /// <param name="AlwaysReport">A file too big to fingerprint: its remembered key proves nothing, so it is reported at every check.</param>
+    public sealed record Item(string Key, string Kind, string Name, string? Path, string Command, bool AlwaysReport = false);
 
     /// <summary>Marks keys of this format, so a list remembered by an older format is replaced quietly instead of reported.</summary>
     public const string Version = "v3|";
@@ -36,9 +37,9 @@ internal static class AgentWatch
             var command = e.Source == StartupSource.ScheduledTask ? e.Arguments ?? e.TargetPath ?? e.Command : $"{e.Command} {e.Arguments}".Trim();
             // A task with more than one action (or a COM handler) runs more than the file whose signature could be shown.
             var several = e.Source == StartupSource.ScheduledTask && e.ActionCount != 1;
+            var tooLarge = e.Arguments?.StartsWith(StartupManager.TooLargeMarker, StringComparison.Ordinal) ?? false;
             yield return new Item(Key($"{e.Source}|{e.Name}|{command}|{e.TargetPath}"), e.SourceDisplay, e.Name,
-                IsHost(e.TargetPath) || several || (e.Arguments?.StartsWith(StartupManager.TooLargeMarker, StringComparison.Ordinal) ?? false)
-                    ? null : e.TargetPath, command);
+                IsHost(e.TargetPath) || several || tooLarge ? null : e.TargetPath, command, tooLarge);
         }
         foreach (var s in services)
         {
@@ -60,7 +61,7 @@ internal static class AgentWatch
 
     /// <returns>The items not in the remembered set: none the first time, or when the set is from an older format.</returns>
     public static List<Item> NewSince(IReadOnlyCollection<string>? known, IEnumerable<Item> now) =>
-        !IsCurrent(known) ? [] : now.Where(i => !known!.Contains(i.Key)).GroupBy(i => i.Key).Select(g => g.First()).ToList();
+        !IsCurrent(known) ? [] : now.Where(i => i.AlwaysReport || !known!.Contains(i.Key)).GroupBy(i => i.Key).Select(g => g.First()).ToList();
 
     public static bool IsCurrent(IReadOnlyCollection<string>? known) => known is not null && known.Any(k => k.StartsWith(Version, StringComparison.Ordinal));
 }

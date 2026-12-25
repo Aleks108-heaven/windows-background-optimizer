@@ -212,6 +212,9 @@ public class SignatureTests : IDisposable
         Assert.StartsWith(StartupManager.TooLargeMarker, StartupManager.ContentHash(big));
         var item = Assert.Single(AgentWatch.Items([new StartupEntry { Name = "B", Command = big, TargetPath = big, Arguments = StartupManager.ContentHash(big), Source = StartupSource.StartupFolderUser }], []));
         Assert.Null(item.Path); // reported as unverifiable, not with a signature
+        Assert.Single(AgentWatch.NewSince(new HashSet<string> { item.Key }, [item]));     // reported again although remembered
+        Assert.Equal(SignatureStatus.Unknown, SignatureCheck.Verify(big).Status);          // not read
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", big, startupEntry: true)); // too big to be genuine
 
         var task = new StartupEntry { Name = "SecurityHealth", Command = @"\\SecurityHealth", TargetPath = Path.Combine(System32, "SecurityHealthSystray.exe"),
             Arguments = "a ; b", ActionCount = 2, Source = StartupSource.ScheduledTask };

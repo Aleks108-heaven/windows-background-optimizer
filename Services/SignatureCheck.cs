@@ -47,7 +47,9 @@ internal static class SignatureCheck
             if (!file.Exists) return new(SignatureStatus.Unknown, null);
             // Size and time can be set by whoever can write the file, so a cached answer is only trusted for files in
             // folders that only an administrator (or Windows' installer) can change; anything else is checked every time.
-            if (!InAdminOnlyFolder(file.FullName)) return VerifyUncached(file.FullName);
+            // A huge file anyone could have put there is not read (Windows would hash all of it): it stays "cannot tell".
+            if (!InAdminOnlyFolder(file.FullName))
+                return file.Length > MaxUserFileBytes ? new(SignatureStatus.Unknown, null) : VerifyUncached(file.FullName);
             var key = (file.FullName.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc);
             if (Cache.TryGetValue(key, out var known)) return known;
             var info = VerifyUncached(file.FullName);
@@ -62,6 +64,8 @@ internal static class SignatureCheck
     /// Program Files (both), and files directly in System32 or SysWOW64. Not System32's subfolders: some of them
     /// (Tasks, spool\drivers\color, ...) can be written by any user.
     /// </summary>
+    internal const long MaxUserFileBytes = 256L * 1024 * 1024;
+
     internal static bool InAdminOnlyFolder(string path)
     {
         string full;

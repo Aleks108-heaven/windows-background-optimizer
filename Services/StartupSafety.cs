@@ -62,6 +62,9 @@ internal static class StartupSafety
         if (LookAlike.IsInWindowsPlace(targetPath) || LookAlike.IsDefenderPlace(targetPath)) return true;
         if (exe.Length > 0 && ProtectedItems.IsProcessProtected(exe)) return false; // a Windows name outside Windows
         if (MicrosoftEntryNames.Contains(name) || MicrosoftEntryNames.Contains(exe)) return false; // Defender outside Defender's folders
+        // A file too big to check is not given the benefit of the doubt: real security software is not 256 MB in one file
+        // in a user-writable place.
+        if (!SignatureCheck.InAdminOnlyFolder(targetPath) && new FileInfo(targetPath).Length > SignatureCheck.MaxUserFileBytes) return false;
         var sig = SignatureCheck.Verify(targetPath);
         if (!sig.IsValid) return sig.Status == SignatureStatus.Unknown;   // a local file Windows cannot read: keep protecting it
         // The maker the name stands for (the entry's name or its file's), not just anyone with a certificate.
