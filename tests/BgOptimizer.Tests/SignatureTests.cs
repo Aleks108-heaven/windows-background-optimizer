@@ -213,7 +213,12 @@ public class SignatureTests : IDisposable
         var item = Assert.Single(AgentWatch.Items([new StartupEntry { Name = "B", Command = big, TargetPath = big, Arguments = StartupManager.ContentHash(big), Source = StartupSource.StartupFolderUser }], []));
         Assert.Null(item.Path); // reported as unverifiable, not with a signature
         Assert.Single(AgentWatch.NewSince(new HashSet<string> { item.Key }, [item]));     // reported again although remembered
-        Assert.Equal(SignatureStatus.Unknown, SignatureCheck.Verify(big).Status);          // not read
+        Assert.Equal(SignatureStatus.TooLarge, SignatureCheck.Verify(big).Status);         // not read, and not "unreadable"
+        Assert.Equal("Msg_LookAlikeSig", LookAlike.Check("ekrn", big, SignatureCheck.Verify)?.MessageKey); // a huge "antivirus" is suspect
+        // A security-named entry whose file is gone: no exception, the list still loads.
+        var gone = new StartupEntry { Name = "ekrn", Command = Path.Combine(_dir, "gone.exe"), TargetPath = Path.Combine(_dir, "gone.exe"), Source = StartupSource.RegistryRunHkcu };
+        StartupManager.Enrich(gone, new Dictionary<string, string?>());
+        Assert.Equal(StartupLock.SecurityTool, StartupSafety.Evaluate("ekrn", Path.Combine(_dir, "gone.exe"))); // cannot tell: kept, as before
         Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", big, startupEntry: true)); // too big to be genuine
 
         var task = new StartupEntry { Name = "SecurityHealth", Command = @"\\SecurityHealth", TargetPath = Path.Combine(System32, "SecurityHealthSystray.exe"),

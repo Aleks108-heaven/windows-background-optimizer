@@ -19,12 +19,14 @@ public enum SignatureStatus
     Changed,
     /// <summary>Signed with a certificate Windows does not trust (self-made, revoked, distrusted or expired without a timestamp).</summary>
     Untrusted,
+    /// <summary>Too big to check in a folder any user can write (over 256 MB): treated as suspicious, not as unreadable.</summary>
+    TooLarge,
 }
 
 public sealed record SignatureInfo(SignatureStatus Status, string? Signer)
 {
     public bool IsValid => Status is SignatureStatus.Signed or SignatureStatus.Catalog;
-    public bool IsBad => Status is SignatureStatus.NotSigned or SignatureStatus.Changed or SignatureStatus.Untrusted;
+    public bool IsBad => Status is SignatureStatus.NotSigned or SignatureStatus.Changed or SignatureStatus.Untrusted or SignatureStatus.TooLarge;
 }
 
 /// <summary>
@@ -49,7 +51,7 @@ internal static class SignatureCheck
             // folders that only an administrator (or Windows' installer) can change; anything else is checked every time.
             // A huge file anyone could have put there is not read (Windows would hash all of it): it stays "cannot tell".
             if (!InAdminOnlyFolder(file.FullName))
-                return file.Length > MaxUserFileBytes ? new(SignatureStatus.Unknown, null) : VerifyUncached(file.FullName);
+                return file.Length > MaxUserFileBytes ? new(SignatureStatus.TooLarge, null) : VerifyUncached(file.FullName);
             var key = (file.FullName.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc);
             if (Cache.TryGetValue(key, out var known)) return known;
             var info = VerifyUncached(file.FullName);

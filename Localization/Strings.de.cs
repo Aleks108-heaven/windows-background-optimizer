@@ -726,5 +726,6 @@ public partial class Loc
         ["Ag_ExplainNone"] = "Kein lokales Modell läuft. Starten Sie Ollama oder LM Studio mit eingeschaltetem lokalen Server und klicken Sie erneut auf Erklären.",
         ["Ag_ExplainFailed"] = "Das lokale Modell hat nicht rechtzeitig oder mit einem Fehler geantwortet. Erneut versuchen oder ein kleineres Modell nehmen.",
         ["Sig_Host"] = "führt ein Skript oder eine DLL aus: Befehl lesen",
+        ["Sig_TooLarge"] = "zu groß zum Prüfen (über 256 MB, in einem Ordner, in den jeder schreiben kann)",
     };
 }

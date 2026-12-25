@@ -726,5 +726,6 @@ public partial class Loc
         ["Ag_ExplainNone"] = "Żaden lokalny model nie działa. Uruchom Ollama albo LM Studio z włączonym serwerem lokalnym i ponownie naciśnij Wyjaśnij.",
         ["Ag_ExplainFailed"] = "Lokalny model nie odpowiedział na czas lub odpowiedział błędem. Spróbuj ponownie albo użyj mniejszego modelu.",
         ["Sig_Host"] = "uruchamia skrypt lub DLL: przeczytaj polecenie",
+        ["Sig_TooLarge"] = "za duży do sprawdzenia (ponad 256 MB, w folderze, do którego każdy może pisać)",
     };
 }

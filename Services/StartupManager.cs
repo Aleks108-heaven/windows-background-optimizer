@@ -55,7 +55,9 @@ public class StartupManager
         foreach (var entry in results)
         {
             entry.Category = ItemClassifier.ClassifyStartup(entry.Name, entry.Command);
-            Enrich(entry, publishers);
+            // One entry that cannot be read must not hide the others (or the new-agent watch that reads them all).
+            try { Enrich(entry, publishers); }
+            catch { /* shown with what is known: no publisher, no lock */ }
         }
 
         return results.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();

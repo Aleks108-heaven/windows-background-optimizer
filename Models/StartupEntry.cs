@@ -62,7 +62,7 @@ public class StartupEntry : INotifyPropertyChanged
         SignatureStatus.Signed => "✔ " + (string.IsNullOrEmpty(Publisher) ? "?" : Publisher),
         SignatureStatus.Catalog => "✔ " + Loc.Instance["Sig_Catalog"],
         SignatureStatus.NotSigned => "▲ " + Loc.Instance["Sig_NotSigned"] + (string.IsNullOrEmpty(Publisher) ? "" : $" ({Publisher})"),
-        SignatureStatus.Changed or SignatureStatus.Untrusted => "◆ " + Loc.Instance[$"Sig_{Signature}"],
+        SignatureStatus.Changed or SignatureStatus.Untrusted or SignatureStatus.TooLarge => "◆ " + Loc.Instance[$"Sig_{Signature}"],
         _ => string.IsNullOrEmpty(Publisher) ? "—" : Loc.Instance.Format("Sig_Unchecked", Publisher),
     };
 
