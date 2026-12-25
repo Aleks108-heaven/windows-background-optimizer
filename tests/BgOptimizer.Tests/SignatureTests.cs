@@ -92,7 +92,7 @@ public class SignatureTests : IDisposable
     public void ASecurityNameNeedsAValidSignature()
     {
         Assert.Equal("Msg_LookAlikeSig", LookAlike.Check("ekrn", @"C:\Program Files\ESET\ekrn.exe", Bad)?.MessageKey);
-        Assert.Null(LookAlike.Check("ekrn", @"C:\Program Files\ESET\ekrn.exe", Good));
+        Assert.Null(LookAlike.Check("ekrn", @"C:\Program Files\ESET\ekrn.exe", _ => new(SignatureStatus.Signed, "ESET, spol. s r.o.")));
         Assert.Null(LookAlike.Check("notepad", @"C:\Temp\notepad.exe", Bad)); // not a protected name
     }
 
@@ -114,5 +114,55 @@ public class SignatureTests : IDisposable
             Assert.False(ProcessMonitor.Kill(real.Id, "svchost").Ok); // refused before anything is done
         }
         finally { if (!p.HasExited) p.Kill(); }
+    }
+
+    [Fact]
+    public void OnlyFilesInAdministratorOnlyFoldersAreRememberedBetweenChecks()
+    {
+        Assert.True(SignatureCheck.InAdminOnlyFolder(Path.Combine(System32, "cmd.exe")));
+        Assert.False(SignatureCheck.InAdminOnlyFolder(Path.Combine(_dir, "x.exe")));
+        // A file the user can write is checked again each time: swapping it after a good answer is caught.
+        var path = Path.Combine(_dir, "swap.exe");
+        File.Copy(SignedExe, path);
+        Assert.Equal(SignatureStatus.Signed, SignatureCheck.Verify(path).Status);
+        var info = new FileInfo(path); var (len, time) = (info.Length, info.LastWriteTimeUtc);
+        var bytes = File.ReadAllBytes(path); bytes[bytes.Length / 3] ^= 0xFF; File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, time); // same size, same time
+        Assert.Equal(len, new FileInfo(path).Length);
+        Assert.Equal(SignatureStatus.Changed, SignatureCheck.Verify(path).Status);
+    }
+
+    [Fact]
+    public void ASecurityNameMustBeSignedByItsMakerNotJustByAnyone()
+    {
+        SignatureInfo By(string who) => new(SignatureStatus.Signed, who);
+        Assert.Equal("Msg_LookAlikeSig", LookAlike.Check("ekrn", Path.Combine(_dir, "ekrn.exe"), _ => By("Some Corp Ltd"))!.MessageKey);
+        Assert.Null(LookAlike.Check("ekrn", Path.Combine(_dir, "ekrn.exe"), _ => By("ESET, spol. s r.o.")));
+        Assert.Null(LookAlike.Check("AvastSvc", Path.Combine(_dir, "AvastSvc.exe"), _ => By("Gen Digital Inc."))); // renamed vendor still accepted
+        Assert.NotNull(LookAlike.Check("ekrn", @"\\server\share\ekrn.exe", _ => By("ESET")));             // not on this PC's disk
+        Assert.Null(LookAlike.Check("ekrn", Path.Combine(_dir, "ekrn.exe"), _ => new(SignatureStatus.Unknown, null))); // unreadable: no accusation
+    }
+
+    [Fact]
+    public void DefenderIsRecognisedByItsRealFoldersOnly()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.False(LookAlike.IsDefenderPlace(Path.Combine(profile, "Windows Defender", "MsMpEng.exe")));
+        Assert.True(LookAlike.IsDefenderPlace(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "Microsoft", "Windows Defender", "Platform", "4.18.1-0", "MsMpEng.exe")));
+        Assert.Null(AgentTracer.BlockReason("evil", Path.Combine(profile, "Windows Defender", "evil.exe")));
+    }
+
+    [Fact]
+    public void ANameOnlyProtectsTheRealFile()
+    {
+        var unsigned = Path.Combine(_dir, "payload.exe");
+        File.WriteAllBytes(unsigned, new byte[] { 0x4D, 0x5A, 1 });
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("WindowsDefender", unsigned));    // named like Defender, runs something else
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("svc", Path.Combine(_dir, "svchost.exe")));
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("BgOptimizer", unsigned));        // named like this app
+        Assert.Equal(StartupLock.SecurityTool, StartupSafety.Evaluate("SecurityHealth", Path.Combine(System32, "SecurityHealthSystray.exe")));
+        Assert.Null(AgentTracer.BlockReason("svchost", Path.Combine(_dir, "svchost.exe")));     // a fake svchost can be stopped
+        Assert.NotNull(AgentTracer.BlockReason("svchost", Path.Combine(System32, "svchost.exe")));
     }
 }

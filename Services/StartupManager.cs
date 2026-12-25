@@ -422,6 +422,7 @@ public class StartupManager
                         Source = StartupSource.ScheduledTask,
                         Enabled = (bool)task.Enabled,
                         TargetPath = FirstActionPath(task),
+                        Arguments = FirstActionArguments(task),
                     });
                 }
                 catch (Exception) { /* one unreadable task must not hide the rest */ }
@@ -446,6 +447,17 @@ public class StartupManager
             }
         }
         catch (Exception) { /* a task whose definition can't be read has no known target */ }
+        return null;
+    }
+
+    private static string? FirstActionArguments(dynamic task)
+    {
+        try
+        {
+            foreach (dynamic action in task.Definition.Actions)
+                if (!string.IsNullOrWhiteSpace(action.Path as string)) return action.Arguments as string;
+        }
+        catch (Exception) { /* unreadable definition */ }
         return null;
     }
 

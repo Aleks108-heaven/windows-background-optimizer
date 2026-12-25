@@ -4,7 +4,10 @@ using BgOptimizer.Models;
 namespace BgOptimizer.Services;
 
 /// <summary>A Windows service as the agent view needs it: which process it is, how it starts, and whether Windows restarts it.</summary>
-internal sealed record AgentService(string Name, string DisplayName, int Pid, string? ExePath, string State, string StartMode, bool AutoRestart)
+/// <param name="CommandLine">The service's full command (PathName), arguments included.</param>
+/// <param name="ServiceDll">For a service hosted in svchost, the DLL it really runs; null otherwise.</param>
+internal sealed record AgentService(string Name, string DisplayName, int Pid, string? ExePath, string State, string StartMode, bool AutoRestart,
+    string? CommandLine = null, string? ServiceDll = null)
 {
     public bool IsRunning => string.Equals(State, "Running", StringComparison.OrdinalIgnoreCase);
     public bool IsAutomatic => StartMode.StartsWith("Auto", StringComparison.OrdinalIgnoreCase);
@@ -69,7 +72,9 @@ internal static class AgentTracer
         while (chain.Count < MaxParents && current.ParentPid > 4 && byPid.TryGetValue(current.ParentPid, out var parent))
         {
             if (parent.StartTime != default && current.StartTime != default && parent.StartTime > current.StartTime) break;
-            if (ProtectedItems.IsProcessProtected(parent.Name) || parent.Pid == target.Pid || chain.Any(c => c.Pid == parent.Pid)) break;
+            // A Windows process ends the chain (it starts everything), unless it is a look-alike: then it is the suspect.
+            if ((ProtectedItems.IsProcessProtected(parent.Name) && LookAlike.TrustName(parent.Pid, parent.StartTime))
+                || parent.Pid == target.Pid || chain.Any(c => c.Pid == parent.Pid)) break;
             chain.Add(parent);
             current = parent;
         }
@@ -199,9 +204,12 @@ internal static class AgentTracer
     /// </summary>
     internal static string? BlockReason(string processName, string? imagePath)
     {
-        if (ProtectedItems.IsProcessProtected(processName)
+        // Protected by name only when the file is where that name belongs; a look-alike is not shielded by the name it took.
+        var genuineWindowsName = ProtectedItems.IsProcessProtected(processName)
+            && (imagePath is null || LookAlike.Check(processName, imagePath, SignatureCheck.Verify) is null);
+        if (genuineWindowsName
             || StartupSafety.Evaluate(processName, imagePath) != StartupLock.None
-            || IsDefenderPath(imagePath))
+            || LookAlike.IsDefenderPlace(imagePath))
             return "Msg_AgentProtected";
         return ProtectedItems.NeverTouchMessageKey(processName);
     }
@@ -214,8 +222,6 @@ internal static class AgentTracer
         return BlockReason(Path.GetFileNameWithoutExtension(service.ExePath), service.ExePath);
     }
 
-    private static bool IsDefenderPath(string? path) =>
-        path is not null && path.Contains(@"\Windows Defender", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The start type that keeps a service from coming back: Automatic becomes Manual (gentle: it can still be started

@@ -46,6 +46,8 @@ public class StartupEntry : INotifyPropertyChanged
     /// <summary>Who the file says made it; a hint, not a verification (see <see cref="PublisherInfo"/>).</summary>
     public string? Publisher { get; set; }
     public StartupLock Lock { get; set; }
+    /// <summary>For a scheduled task: the arguments of the program it starts (part of what it really runs).</summary>
+    public string? Arguments { get; set; }
     /// <summary>What Windows says about the target's signature; Unknown when it was not or could not be checked.</summary>
     public SignatureStatus Signature { get; set; }
 

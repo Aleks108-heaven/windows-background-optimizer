@@ -45,6 +45,9 @@ internal static class SignatureCheck
         {
             var file = new FileInfo(path!);
             if (!file.Exists) return new(SignatureStatus.Unknown, null);
+            // Size and time can be set by whoever can write the file, so a cached answer is only trusted for files in
+            // folders that only an administrator (or Windows' installer) can change; anything else is checked every time.
+            if (!InAdminOnlyFolder(file.FullName)) return VerifyUncached(file.FullName);
             var key = (file.FullName.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc);
             if (Cache.TryGetValue(key, out var known)) return known;
             var info = VerifyUncached(file.FullName);
@@ -54,6 +57,11 @@ internal static class SignatureCheck
         }
         catch { return new(SignatureStatus.Unknown, null); }
     }
+
+    internal static bool InAdminOnlyFolder(string path) =>
+        new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.System }
+            .Select(Environment.GetFolderPath)
+            .Any(folder => folder.Length > 0 && PathProbe.IsUnder(path, folder));
 
     private static SignatureInfo VerifyUncached(string path)
     {
@@ -236,12 +244,75 @@ internal static class LookAlike
         if (string.IsNullOrEmpty(imagePath) || !CommandPath.IsDrivePath(imagePath)) return null; // unreadable: cannot tell
         if (ProtectedItems.IsProcessProtected(name))
             return IsInWindowsPlace(imagePath) ? null : new("Msg_LookAlikePath", imagePath);
-        if (ProtectedItems.IsSecurityTool(name) && verify(imagePath) is { IsBad: true } sig)
-            return new("Msg_LookAlikeSig", $"{Loc(sig.Status)}: {imagePath}");
-        return null;
+        if (!ProtectedItems.IsSecurityTool(name)) return null;
+        // Security software runs from this PC's own disk and is signed by its maker: any valid signature is not enough,
+        // because anyone can buy one.
+        if (!PathProbe.IsOnLocalFixedDrive(imagePath)) return new("Msg_LookAlikeSig", $"{Loc(SignatureStatus.Unknown)}: {imagePath}");
+        var sig = verify(imagePath);
+        if (sig.IsBad) return new("Msg_LookAlikeSig", $"{Loc(sig.Status)}: {imagePath}");
+        if (sig.Status == SignatureStatus.Unknown) return null; // unreadable file: cannot tell, so no accusation
+        var makers = ExpectedMakers(name);
+        if (makers.Length == 0) return null;
+        var signer = sig.Status == SignatureStatus.Catalog ? "Microsoft" : sig.Signer ?? "";
+        return makers.Any(m => signer.Contains(m, StringComparison.OrdinalIgnoreCase))
+            ? null
+            : new("Msg_LookAlikeSig", $"{signer}: {imagePath}");
     }
 
+    /// <summary>
+    /// Who signs each security program, by fragments of the signer's name, generous on purpose: vendors are bought and
+    /// renamed (Avast and Norton are now Gen Digital, Carbon Black is Broadcom), and a real antivirus wrongly called a fake
+    /// is the worse mistake. A name with no entry is only checked for a valid signature.
+    /// </summary>
+    internal static string[] ExpectedMakers(string name) => StripExe(name).ToLowerInvariant() switch
+    {
+        "csfalconservice" or "csfalconcontainer" => ["CrowdStrike"],
+        "sentinelagent" or "sentinelservicehost" => ["SentinelOne", "Sentinel Labs"],
+        "sophoshealth" or "sophosfilescanner" or "sophossafestore" => ["Sophos"],
+        "ekrn" or "ermsg" => ["ESET"],
+        "mbam" or "mbamservice" => ["Malwarebytes"],
+        "avp" or "avpui" => ["Kaspersky", "AO Kaspersky"],
+        "ccsvchst" or "nortonsecurity" or "n360" or "avastsvc" or "avgsvc" => ["Symantec", "NortonLifeLock", "Gen Digital", "Avast", "AVG", "Norton"],
+        "mcshield" or "mcafee" or "mfemms" => ["McAfee", "Musarubra", "Trellix"],
+        "tmlisten" or "pccntmon" => ["Trend Micro"],
+        "cb" or "repmgr" => ["Carbon Black", "VMware", "Broadcom"],
+        "cyserver" or "cyveraservice" or "traps" or "pangps" => ["Palo Alto"],
+        "cylancesvc" => ["Cylance", "BlackBerry"],
+        "wrsa" => ["Webroot", "OpenText", "Carbonite"],
+        "bdagent" or "bdredline" or "vsserv" => ["Bitdefender"],
+        "fsav" or "fsorsp" => ["F-Secure", "WithSecure"],
+        "huntressagent" => ["Huntress"],
+        "ciscoamp" => ["Cisco"],
+        "qualys-cloud-agent" => ["Qualys"],
+        "ir_agent" => ["Rapid7"],
+        "taniumclient" => ["Tanium"],
+        "veeamagent" => ["Veeam"],
+        "acronisagent" => ["Acronis"],
+        "sfc" or "msmpengcp" => ["Microsoft"],
+        _ => [],
+    };
+
+    private static string StripExe(string name) => name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+
     private static string Loc(SignatureStatus s) => Localization.Loc.Instance[$"Sig_{s}"];
+
+    /// <summary>The admin-only folders Defender is installed in (not any path that merely contains "Windows Defender").</summary>
+    internal static bool IsDefenderPlace(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        var data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        return new[]
+        {
+            Path.Combine(data, "Microsoft", "Windows Defender", "Platform"),
+            Path.Combine(pf, "Windows Defender"), Path.Combine(pf, "Windows Defender Advanced Threat Protection"),
+            Path.Combine(pf86, "Windows Defender"),
+        }.Any(f => PathProbe.IsUnder(path, f));
+    }
+
+    /// <summary>Whether a process may be judged by its name: not when it is a flagged look-alike of the same start.</summary>
+    public static bool TrustName(int pid, DateTime startTime) => !IsFlagged(pid, startTime);
 
     /// <summary>
     /// Where Windows keeps its core programs. Only these exact folders, not everything under C:\Windows: several

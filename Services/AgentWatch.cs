@@ -12,19 +12,46 @@ namespace BgOptimizer.Services;
 /// </summary>
 internal static class AgentWatch
 {
-    public sealed record Item(string Key, string Kind, string Name, string? Path);
+    /// <param name="Path">The file whose signature says who made it; null when the entry runs a script or DLL host (then the host's
+    /// Windows signature would say nothing about what it runs).</param>
+    /// <param name="Command">What it really runs, arguments included, for the log.</param>
+    public sealed record Item(string Key, string Kind, string Name, string? Path, string Command);
+
+    /// <summary>Marks keys of this format, so a list remembered by an older format is replaced quietly instead of reported.</summary>
+    public const string Version = "v2|";
+
+    // Programs that run whatever their arguments say: their own signature is Microsoft's whatever they run.
+    private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "powershell", "pwsh", "cmd", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "conhost", "msiexec", "wmic", "node", "python", "pythonw",
+    };
+
+    public static bool IsHost(string? path) => path is not null && Hosts.Contains(System.IO.Path.GetFileNameWithoutExtension(path));
 
     public static IEnumerable<Item> Items(IEnumerable<StartupEntry> startup, IEnumerable<AgentService> services)
     {
         foreach (var e in startup)
-            yield return new Item($"{e.Source}|{e.Name}|{e.TargetPath ?? e.Command}".ToLowerInvariant(), e.SourceDisplay, e.Name, e.TargetPath);
+        {
+            // The whole command (a Run value's arguments, a task's arguments), so changing what an existing entry runs is new too.
+            var command = e.Source == StartupSource.ScheduledTask ? $"{e.TargetPath} {e.Arguments}".Trim() : e.Command;
+            yield return new Item(Version + $"{e.Source}|{e.Name}|{command}|{e.TargetPath}".ToLowerInvariant(), e.SourceDisplay, e.Name,
+                IsHost(e.TargetPath) ? null : e.TargetPath, command);
+        }
         foreach (var s in services)
-            yield return new Item($"svc|{s.Name}|{s.ExePath}".ToLowerInvariant(), "Service", s.DisplayName, s.ExePath);
+        {
+            var command = s.CommandLine ?? s.ExePath ?? "";
+            var isSvchost = s.ExePath?.EndsWith(@"\svchost.exe", StringComparison.OrdinalIgnoreCase) == true;
+            yield return new Item(Version + $"svc|{s.Name}|{command}|{s.ServiceDll}".ToLowerInvariant(), "Service", s.DisplayName,
+                isSvchost ? s.ServiceDll : IsHost(s.ExePath) ? null : s.ExePath,
+                s.ServiceDll is null ? command : $"{command} → {s.ServiceDll}");
+        }
     }
 
-    /// <returns>The items not in the remembered set (empty the first time, when there is nothing to compare with).</returns>
+    /// <returns>The items not in the remembered set: none the first time, or when the set is from an older format.</returns>
     public static List<Item> NewSince(IReadOnlyCollection<string>? known, IEnumerable<Item> now) =>
-        known is null ? [] : now.Where(i => !known.Contains(i.Key)).GroupBy(i => i.Key).Select(g => g.First()).ToList();
+        !IsCurrent(known) ? [] : now.Where(i => !known!.Contains(i.Key)).GroupBy(i => i.Key).Select(g => g.First()).ToList();
+
+    public static bool IsCurrent(IReadOnlyCollection<string>? known) => known is not null && known.Any(k => k.StartsWith(Version, StringComparison.Ordinal));
 }
 
 /// <summary>

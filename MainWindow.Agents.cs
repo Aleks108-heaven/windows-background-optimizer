@@ -70,12 +70,12 @@ public partial class MainWindow
                 var known = _lockStore.LoadAgentBaseline();
                 var added = AgentWatch.NewSince(known, current)
                     .Select(i => (Item: i, Sig: SignatureCheck.Verify(i.Path))).ToList();
-                return (added, current, known is null);
+                return (added, current, !AgentWatch.IsCurrent(known));
             });
             if (_closed) return;
             foreach (var (item, sig) in fresh)
-                Log(new ActionResult(!sig.IsBad, "Msg_NewAgent", item.Kind, item.Name, item.Path ?? "?",
-                    (sig.Status switch { SignatureStatus.Signed => "✔ " + sig.Signer, SignatureStatus.Catalog => "✔ ", SignatureStatus.Unknown => "? ", SignatureStatus.NotSigned => "▲ ", _ => "◆ " })
+                Log(new ActionResult(!sig.IsBad && item.Path is not null, "Msg_NewAgent", item.Kind, item.Name, item.Command,
+                    item.Path is null ? "▲ " + Loc.Instance["Sig_Host"] : (sig.Status switch { SignatureStatus.Signed => "✔ " + sig.Signer, SignatureStatus.Catalog => "✔ ", SignatureStatus.Unknown => "? ", SignatureStatus.NotSigned => "▲ ", _ => "◆ " })
                     + (sig.Status == SignatureStatus.Signed ? "" : Loc.Instance[$"Sig_{sig.Status}"])));
             if (!_lockStore.SetAgentBaseline(now.Select(i => i.Key))) return;
             if (first) Log(Loc.Instance.Format("Msg_AgentBaselineSaved", now.Count));

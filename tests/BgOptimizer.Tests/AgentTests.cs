@@ -330,4 +330,24 @@ public class AgentTests
         Assert.Contains("Cleaner7", prompt);
         Assert.Contains("Gen Digital Inc.", prompt);
     }
+
+    [Fact]
+    public void AChangedCommandAndAServiceDllAreSeenAndAnOlderListIsReplacedQuietly()
+    {
+        StartupEntry Run(string cmd) => new() { Name = "Up", Command = cmd, TargetPath = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Source = StartupSource.RegistryRunHkcu };
+        var before = AgentWatch.Items([Run("powershell.exe -File a.ps1")], []).Select(i => i.Key).ToHashSet();
+        var after = AgentWatch.Items([Run("powershell.exe -enc AAAA")], []).ToList();
+        var changed = Assert.Single(AgentWatch.NewSince(before, after));
+        Assert.Null(changed.Path);                       // a script host: its Microsoft signature says nothing about the script
+        Assert.Contains("-enc AAAA", changed.Command);
+
+        var svc = S("Svc", 1, @"C:\Windows\System32\svchost.exe") with { CommandLine = @"C:\Windows\system32\svchost.exe -k netsvcs", ServiceDll = @"C:\evil\x.dll" };
+        var item = Assert.Single(AgentWatch.Items([], [svc]));
+        Assert.Equal(@"C:\evil\x.dll", item.Path);     // the DLL is what gets checked
+        var swapped = AgentWatch.Items([], [svc with { ServiceDll = @"C:\evil\y.dll" }]);
+        Assert.Single(AgentWatch.NewSince(new HashSet<string> { item.Key }, swapped));
+
+        Assert.Empty(AgentWatch.NewSince(new HashSet<string> { "service|old|format" }, after)); // older format: re-remembered, not reported
+        Assert.False(AgentWatch.IsCurrent(new HashSet<string> { "service|old|format" }));
+    }
 }

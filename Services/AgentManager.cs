@@ -39,10 +39,20 @@ internal sealed class AgentManager(SvcManager services, StartupManager startup)
                 if (name.Length == 0) continue;
                 list.Add(new AgentService(name, item["DisplayName"]?.ToString() ?? name, Convert.ToInt32(item["ProcessId"] ?? 0),
                     CommandPath.ExtractFilePath(item["PathName"]?.ToString()), item["State"]?.ToString() ?? "", item["StartMode"]?.ToString() ?? "",
-                    AgentTracer.RestartsAfterFailure(ReadFailureActions(name))));
+                    AgentTracer.RestartsAfterFailure(ReadFailureActions(name)), item["PathName"]?.ToString(), ReadServiceDll(name)));
             }
         }
         return list;
+    }
+
+    private static string? ReadServiceDll(string service)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{service}\Parameters", writable: false);
+            return key?.GetValue("ServiceDll") is string dll ? Environment.ExpandEnvironmentVariables(dll) : null;
+        }
+        catch { return null; }
     }
 
     private static byte[]? ReadFailureActions(string service)
