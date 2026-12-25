@@ -48,6 +48,8 @@ public class StartupEntry : INotifyPropertyChanged
     public StartupLock Lock { get; set; }
     /// <summary>For a scheduled task: the arguments of the program it starts (part of what it really runs).</summary>
     public string? Arguments { get; set; }
+    /// <summary>For a scheduled task: how many actions it has, counted while reading them (int.MaxValue when they could not be read).</summary>
+    public int ActionCount { get; set; }
     /// <summary>What Windows says about the target's signature; Unknown when it was not or could not be checked.</summary>
     public SignatureStatus Signature { get; set; }
 

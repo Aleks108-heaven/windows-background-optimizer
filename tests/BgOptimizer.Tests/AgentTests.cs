@@ -359,7 +359,7 @@ public class AgentTests
         Assert.StartsWith(AgentWatch.Version, key);
         Assert.DoesNotContain("secret", key, StringComparison.OrdinalIgnoreCase);
 
-        StartupEntry Task(string actions) => new() { Name = "T", Command = @"\T", TargetPath = @"C:\x\a.exe", Arguments = actions, Source = StartupSource.ScheduledTask };
+        StartupEntry Task(string actions) => new() { Name = "T", Command = @"\T", TargetPath = @"C:\x\a.exe", Arguments = actions, ActionCount = actions.Split(" ; ").Length, Source = StartupSource.ScheduledTask };
         var before = AgentWatch.Items([Task(@"C:\x\a.exe ; C:\x\b.exe")], []).Select(i => i.Key).ToHashSet();
         Assert.Single(AgentWatch.NewSince(before, AgentWatch.Items([Task(@"C:\x\a.exe ; C:\evil\c.exe")], []))); // second action changed
 

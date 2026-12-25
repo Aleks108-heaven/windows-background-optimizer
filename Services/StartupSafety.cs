@@ -28,12 +28,14 @@ internal static class StartupSafety
 
     /// <param name="commandUnresolved">True when the entry has a command whose file could not be worked out: then its name
     /// alone protects nothing, since anything could be behind it.</param>
-    public static StartupLock Evaluate(string name, string? targetPath, bool commandUnresolved = false)
+    /// <param name="startupEntry">True for a startup entry or task: one that runs a script or DLL host (cmd, PowerShell,
+    /// rundll32...) is not locked, since its name says nothing about what it runs. False for services and processes, where
+    /// Windows' own hosts (the Windows Installer service is msiexec) must stay protected.</param>
+    public static StartupLock Evaluate(string name, string? targetPath, bool commandUnresolved = false, bool startupEntry = false)
     {
         var exe = string.IsNullOrEmpty(targetPath) ? "" : Path.GetFileNameWithoutExtension(targetPath);
         if (commandUnresolved) return StartupLock.None;
-        // A script or DLL host runs whatever its arguments say: neither a security program nor a Windows component to keep.
-        if (!string.IsNullOrEmpty(targetPath) && AgentWatch.IsHost(targetPath)) return StartupLock.None;
+        if (startupEntry && !string.IsNullOrEmpty(targetPath) && AgentWatch.IsHost(targetPath)) return StartupLock.None;
 
         if (IsThisApp(name, exe, targetPath)) return StartupLock.ThisApp;
 

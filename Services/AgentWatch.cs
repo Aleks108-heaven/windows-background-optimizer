@@ -35,7 +35,7 @@ internal static class AgentWatch
             // The whole command (a Run value's arguments, a task's arguments), so changing what an existing entry runs is new too.
             var command = e.Source == StartupSource.ScheduledTask ? e.Arguments ?? e.TargetPath ?? e.Command : $"{e.Command} {e.Arguments}".Trim();
             // A task with more than one action (or a COM handler) runs more than the file whose signature could be shown.
-            var several = e.Source == StartupSource.ScheduledTask && (e.Arguments ?? "").Split(" ; ").Count(p => !p.StartsWith("xml", StringComparison.Ordinal)) > 1;
+            var several = e.Source == StartupSource.ScheduledTask && e.ActionCount != 1;
             yield return new Item(Key($"{e.Source}|{e.Name}|{command}|{e.TargetPath}"), e.SourceDisplay, e.Name,
                 IsHost(e.TargetPath) || several ? null : e.TargetPath, command);
         }

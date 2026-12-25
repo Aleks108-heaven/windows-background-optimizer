@@ -89,9 +89,8 @@ public class StartupManager
             }
         }
         // A Run or Startup-folder entry with a command that names no file we can resolve is not protected by its name.
-        var unresolved = entry.TargetPath is null && !string.IsNullOrWhiteSpace(entry.Command)
-            && entry.Source is not (StartupSource.ScheduledTask or StartupSource.StoreApp);
-        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath, unresolved);
+        var unresolved = entry.TargetPath is null && !string.IsNullOrWhiteSpace(entry.Command) && entry.Source != StartupSource.StoreApp;
+        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath, unresolved, startupEntry: true);
     }
 
     // A shortcut runs what it points to; any other file in the folder (.cmd, .bat, .exe) runs itself.
@@ -431,7 +430,8 @@ public class StartupManager
                         Source = StartupSource.ScheduledTask,
                         Enabled = (bool)task.Enabled,
                         TargetPath = FirstActionPath(task),
-                        Arguments = FirstActionArguments(task),
+                        Arguments = FirstActionArguments(task, out int actions),
+                        ActionCount = actions,
                     });
                 }
                 catch (Exception) { /* one unreadable task must not hide the rest */ }
@@ -463,13 +463,15 @@ public class StartupManager
     /// Every action of the task, readable ("a.exe -x ; b.exe ; COM {clsid}"), plus a hash of its whole XML definition, so a
     /// change to any action, trigger or COM handler counts as new and one unreadable action cannot hide the others.
     /// </summary>
-    private static string? FirstActionArguments(dynamic task)
+    private static string? FirstActionArguments(dynamic task, out int actionCount)
     {
+        actionCount = 0;
         var parts = new List<string>();
         try
         {
             foreach (dynamic action in task.Definition.Actions)
             {
+                actionCount++;
                 try
                 {
                     int type = action.Type;
@@ -480,7 +482,7 @@ public class StartupManager
                 catch (Exception) { parts.Add("unreadable action"); }
             }
         }
-        catch (Exception) { parts.Add("unreadable actions"); }
+        catch (Exception) { parts.Add("unreadable actions"); actionCount = int.MaxValue; }
         try
         {
             string xml = task.Xml;
@@ -499,12 +501,8 @@ public class StartupManager
             var info = new FileInfo(file);
             if (!info.Exists) return null;
             using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (info.Length <= 64 * 1024 * 1024) return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-            // A big file: its size, time and the hash of its first and last megabyte still change when it is replaced.
-            var head = new byte[1024 * 1024]; var tail = new byte[1024 * 1024];
-            stream.ReadExactly(head);
-            stream.Seek(-tail.Length, SeekOrigin.End); stream.ReadExactly(tail);
-            return $"large:{info.Length}:{info.LastWriteTimeUtc.Ticks}:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([.. head, .. tail]));
+            // The whole file, whatever its size (the hash is computed in small blocks): a partial fingerprint could be dodged.
+            return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
         }
         catch { return null; }
     }
