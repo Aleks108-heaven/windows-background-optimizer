@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using BgOptimizer.Models;
 using BgOptimizer.Services;
 using Xunit;
 
@@ -201,5 +202,20 @@ public class SignatureTests : IDisposable
         Assert.Equal(StartupLock.WindowsComponent, StartupSafety.Evaluate("msiexec", Path.Combine(System32, "msiexec.exe")));
         Assert.NotNull(AgentTracer.BlockReason("msiexec", Path.Combine(System32, "msiexec.exe")));
         Assert.Equal(StartupLock.None, StartupSafety.Evaluate("Updater", Path.Combine(System32, "rundll32.exe"), startupEntry: true));
+    }
+
+    [Fact]
+    public void AHugeScriptIsNotReadAndAMultiActionTaskIsNotLockedByItsFirstFile()
+    {
+        var big = Path.Combine(_dir, "big.cmd");
+        using (var f = File.Create(big)) f.SetLength(StartupManager.MaxHashedBytes + 1);
+        Assert.StartsWith(StartupManager.TooLargeMarker, StartupManager.ContentHash(big));
+        var item = Assert.Single(AgentWatch.Items([new StartupEntry { Name = "B", Command = big, TargetPath = big, Arguments = StartupManager.ContentHash(big), Source = StartupSource.StartupFolderUser }], []));
+        Assert.Null(item.Path); // reported as unverifiable, not with a signature
+
+        var task = new StartupEntry { Name = "SecurityHealth", Command = @"\\SecurityHealth", TargetPath = Path.Combine(System32, "SecurityHealthSystray.exe"),
+            Arguments = "a ; b", ActionCount = 2, Source = StartupSource.ScheduledTask };
+        StartupManager.Enrich(task, new Dictionary<string, string?>());
+        Assert.Equal(StartupLock.None, task.Lock);
     }
 }

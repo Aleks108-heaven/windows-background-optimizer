@@ -37,7 +37,8 @@ internal static class AgentWatch
             // A task with more than one action (or a COM handler) runs more than the file whose signature could be shown.
             var several = e.Source == StartupSource.ScheduledTask && e.ActionCount != 1;
             yield return new Item(Key($"{e.Source}|{e.Name}|{command}|{e.TargetPath}"), e.SourceDisplay, e.Name,
-                IsHost(e.TargetPath) || several ? null : e.TargetPath, command);
+                IsHost(e.TargetPath) || several || (e.Arguments?.StartsWith(StartupManager.TooLargeMarker, StringComparison.Ordinal) ?? false)
+                    ? null : e.TargetPath, command);
         }
         foreach (var s in services)
         {

@@ -90,7 +90,9 @@ public class StartupManager
         }
         // A Run or Startup-folder entry with a command that names no file we can resolve is not protected by its name.
         var unresolved = entry.TargetPath is null && !string.IsNullOrWhiteSpace(entry.Command) && entry.Source != StartupSource.StoreApp;
-        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath, unresolved, startupEntry: true);
+        // A task with several actions runs more than its first file, so that file's name and signature cannot lock it.
+        var several = entry.Source == StartupSource.ScheduledTask && entry.ActionCount != 1;
+        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath, unresolved || several, startupEntry: true);
     }
 
     // A shortcut runs what it points to; any other file in the folder (.cmd, .bat, .exe) runs itself.
@@ -492,6 +494,9 @@ public class StartupManager
         return string.Join(" ; ", parts);
     }
 
+    internal const long MaxHashedBytes = 256L * 1024 * 1024;
+    internal const string TooLargeMarker = "toolarge:";
+
     /// <summary>A small file's SHA-256 (a script in the Startup folder), so a changed script counts as new; null when unreadable or large.</summary>
     internal static string? ContentHash(string file)
     {
@@ -501,7 +506,9 @@ public class StartupManager
             var info = new FileInfo(file);
             if (!info.Exists) return null;
             using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            // The whole file, whatever its size (the hash is computed in small blocks): a partial fingerprint could be dodged.
+            // Hashed whole up to a size no real startup script reaches; a bigger file is not read at all (any user can put one
+            // there to stall the scan) and is marked as one that could not be verified, which the watch reports as such.
+            if (info.Length > MaxHashedBytes) return $"{TooLargeMarker}{info.Length}:{info.LastWriteTimeUtc.Ticks}";
             return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
         }
         catch { return null; }
