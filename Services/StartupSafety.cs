@@ -26,9 +26,14 @@ internal static class StartupSafety
         "MsMpEng", "egui", "ekrn", "AVGUI", "avast", "MBAMService",
     };
 
-    public static StartupLock Evaluate(string name, string? targetPath)
+    /// <param name="commandUnresolved">True when the entry has a command whose file could not be worked out: then its name
+    /// alone protects nothing, since anything could be behind it.</param>
+    public static StartupLock Evaluate(string name, string? targetPath, bool commandUnresolved = false)
     {
         var exe = string.IsNullOrEmpty(targetPath) ? "" : Path.GetFileNameWithoutExtension(targetPath);
+        if (commandUnresolved) return StartupLock.None;
+        // A script or DLL host runs whatever its arguments say: neither a security program nor a Windows component to keep.
+        if (!string.IsNullOrEmpty(targetPath) && AgentWatch.IsHost(targetPath)) return StartupLock.None;
 
         if (IsThisApp(name, exe, targetPath)) return StartupLock.ThisApp;
 

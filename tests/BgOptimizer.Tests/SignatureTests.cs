@@ -190,4 +190,19 @@ public class SignatureTests : IDisposable
         Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", @"\\server\share\ekrn.exe"));
         Assert.Equal(StartupLock.None, StartupSafety.Evaluate("ekrn", Path.Combine(System32, "cmd.exe"))); // a host, even inside System32
     }
+
+    [Fact]
+    public void AnUnresolvedCommandOrAHostIsNeverProtectedByItsName()
+    {
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("SecurityHealth", null, commandUnresolved: true));
+        Assert.Equal(StartupLock.SecurityTool, StartupSafety.Evaluate("SecurityHealth", null)); // a Store app or task: nothing to resolve
+        Assert.Equal(StartupLock.None, StartupSafety.Evaluate("Updater", Path.Combine(System32, "rundll32.exe")));
+
+        var big = Path.Combine(_dir, "big.cmd");
+        using (var f = File.Create(big)) f.SetLength(65L * 1024 * 1024);
+        var a = StartupManager.ContentHash(big);
+        Assert.StartsWith("large:", a);
+        using (var f = File.OpenWrite(big)) { f.Seek(-10, SeekOrigin.End); f.WriteByte(1); }
+        Assert.NotEqual(a, StartupManager.ContentHash(big)); // a change near the end of a big script is still seen
+    }
 }

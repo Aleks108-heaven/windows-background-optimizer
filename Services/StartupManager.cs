@@ -88,7 +88,10 @@ public class StartupManager
                 entry.Signature = SignatureCheck.Verify(entry.TargetPath).Status;
             }
         }
-        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath);
+        // A Run or Startup-folder entry with a command that names no file we can resolve is not protected by its name.
+        var unresolved = entry.TargetPath is null && !string.IsNullOrWhiteSpace(entry.Command)
+            && entry.Source is not (StartupSource.ScheduledTask or StartupSource.StoreApp);
+        entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath, unresolved);
     }
 
     // A shortcut runs what it points to; any other file in the folder (.cmd, .bat, .exe) runs itself.
@@ -456,7 +459,10 @@ public class StartupManager
         return null;
     }
 
-    /// <summary>Every program the task starts, with its arguments ("a.exe -x ; b.exe"), not only the first.</summary>
+    /// <summary>
+    /// Every action of the task, readable ("a.exe -x ; b.exe ; COM {clsid}"), plus a hash of its whole XML definition, so a
+    /// change to any action, trigger or COM handler counts as new and one unreadable action cannot hide the others.
+    /// </summary>
     private static string? FirstActionArguments(dynamic task)
     {
         var parts = new List<string>();
@@ -464,13 +470,24 @@ public class StartupManager
         {
             foreach (dynamic action in task.Definition.Actions)
             {
-                string? path = action.Path as string;
-                if (string.IsNullOrWhiteSpace(path)) continue;
-                parts.Add($"{path.Trim()} {action.Arguments as string}".Trim());
+                try
+                {
+                    int type = action.Type;
+                    if (type == 0) parts.Add($"{(action.Path as string)?.Trim()} {action.Arguments as string}".Trim());
+                    else if (type == 5) parts.Add($"COM {action.ClassId as string} {action.Data as string}".Trim());
+                    else parts.Add($"action type {type}");
+                }
+                catch (Exception) { parts.Add("unreadable action"); }
             }
         }
-        catch (Exception) { /* unreadable definition */ }
-        return parts.Count == 0 ? null : string.Join(" ; ", parts);
+        catch (Exception) { parts.Add("unreadable actions"); }
+        try
+        {
+            string xml = task.Xml;
+            parts.Add("xml:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(xml))));
+        }
+        catch (Exception) { parts.Add("xml unreadable"); }
+        return string.Join(" ; ", parts);
     }
 
     /// <summary>A small file's SHA-256 (a script in the Startup folder), so a changed script counts as new; null when unreadable or large.</summary>
@@ -480,9 +497,14 @@ public class StartupManager
         {
             if (!PathProbe.IsOnLocalFixedDrive(file)) return null;
             var info = new FileInfo(file);
-            if (!info.Exists || info.Length > 4 * 1024 * 1024) return null;
+            if (!info.Exists) return null;
             using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            if (info.Length <= 64 * 1024 * 1024) return "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            // A big file: its size, time and the hash of its first and last megabyte still change when it is replaced.
+            var head = new byte[1024 * 1024]; var tail = new byte[1024 * 1024];
+            stream.ReadExactly(head);
+            stream.Seek(-tail.Length, SeekOrigin.End); stream.ReadExactly(tail);
+            return $"large:{info.Length}:{info.LastWriteTimeUtc.Ticks}:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData([.. head, .. tail]));
         }
         catch { return null; }
     }
