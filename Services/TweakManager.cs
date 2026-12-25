@@ -13,7 +13,19 @@ public class TweakManager
 {
     public record RegValue(RegistryHive Hive, string Path, string Name, int Target, int? Default);
 
-    public record Tweak(string Id, bool NeedsAdmin, params RegValue[] Values);
+    public record Tweak(string Id, bool NeedsAdmin, params RegValue[] Values)
+    {
+        /// <summary>
+        /// Shown and applied only where every key already exists (a vendor's service on that vendor's laptop): writing it
+        /// elsewhere would create a key for a service that is not there.
+        /// </summary>
+        public bool OnlyWhereKeyExists { get; init; }
+    }
+
+    /// <summary>A vendor service whose start type is made Manual: it no longer starts at boot, its own app starts it when needed.</summary>
+    private static Tweak ServiceOnDemand(string id, string service) =>
+        new(id, true, new RegValue(RegistryHive.LocalMachine, $@"SYSTEM\CurrentControlSet\Services\{service}", "Start", 3, 2))
+        { OnlyWhereKeyExists = true };
 
     private const string CV = @"Software\Microsoft\Windows\CurrentVersion";
 
@@ -120,7 +132,29 @@ public class TweakManager
             new RegValue(RegistryHive.LocalMachine, $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoDriveTypeAutoRun", 255, null)),
         new("Llmnr", true,
             new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast", 0, null)),
+
+        // Laptop vendors (1.7). ASUS services whose own descriptions say diagnostics, data for diagnostics, software and
+        // driver updates, and device migration/backup: none carries a laptop feature (keys, touchpad, screen and fan modes
+        // are AsusAppService, ASUSOptimization and AsusPTPService, which are left alone). Manual, not Disabled: MyASUS can
+        // still start them when it needs them.
+        ServiceOnDemand("AsusAnalysis", "ASUSSystemAnalysis"),
+        ServiceOnDemand("AsusDiagnosis", "ASUSSystemDiagnosis"),
+        ServiceOnDemand("AsusSoftware", "ASUSSoftwareManager"),
+        ServiceOnDemand("AsusSwitchSvc", "ASUSSwitch"),
+        // Hardware-accelerated GPU scheduling (Windows Settings > Display > Graphics): the GPU manages its own work queue.
+        // Supported by current AMD Radeon and NVIDIA drivers; takes effect after a restart; absent means the driver decides.
+        new("Hags", true,
+            new RegValue(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2, null))
+        { OnlyWhereKeyExists = true },
     };
+
+    /// <summary>False for a tweak that only applies where its keys exist, on a PC where they do not.</summary>
+    public static bool IsAvailable(Tweak t) =>
+        !t.OnlyWhereKeyExists || t.Values.All(v =>
+        {
+            try { using var key = Base(v.Hive).OpenSubKey(v.Path); return key is not null; }
+            catch { return false; }
+        });
 
     /// <summary>The headings the Tweaks tab shows (Tw_Group_{name}) and which tweak sits under which, in order. Every tweak is in exactly one.</summary>
     public static readonly IReadOnlyList<(string Group, string[] Ids)> Groups = new (string, string[])[]
@@ -130,6 +164,7 @@ public class TweakManager
         ("Background", new[] { "BackgroundApps", "GameDvr", "StartupDelay", "DeliveryOpt", "EdgeBackground", "Widgets", "Transparency" }),
         ("Explorer", new[] { "ShowExtensions", "QuickAccess", "SyncAds", "LaunchToThisPc", "TaskbarEndTask" }),
         ("Security", new[] { "RemoteAssist", "AutoRun", "Llmnr" }),
+        ("Hardware", new[] { "AsusAnalysis", "AsusDiagnosis", "AsusSoftware", "AsusSwitchSvc", "Hags" }),
     };
 
     public static Tweak Get(string id) => Tweaks.First(t => t.Id == id);
@@ -141,6 +176,7 @@ public class TweakManager
     {
         var snapshot = new List<(RegValue, int?)>();
         if (ViewOnlyMode.Block(t.Id) is { } viewOnly) return (viewOnly, snapshot);
+        if (!IsAvailable(t)) return (new ActionResult(false, "Msg_TweakNotHere", t.Id), snapshot);
         try
         {
             foreach (var v in t.Values)
@@ -153,8 +189,20 @@ public class TweakManager
         catch (Exception ex)
         {
             Restore(snapshot); // don't leave a half-applied tweak
-            return (new ActionResult(false, "Msg_SecurityFailed", t.Id, ex.Message), snapshot);
+            return (FailureResult(t.Id, ex), snapshot);
         }
+    }
+
+    /// <summary>
+    /// "Access denied" although the app runs as administrator means Windows itself guards the value (its UCPD driver
+    /// does this for some taskbar and widget settings), so retrying here cannot help: the message says where it can be
+    /// changed instead, with a tweak's own advice when it has one.
+    /// </summary>
+    internal static ActionResult FailureResult(string id, Exception ex)
+    {
+        if (ex is not UnauthorizedAccessException) return new ActionResult(false, "Msg_SecurityFailed", id, ex.Message);
+        var own = $"Msg_TweakBlocked_{id}";
+        return new ActionResult(false, Localization.Loc.Instance[own] != own ? own : "Msg_TweakBlocked", id);
     }
 
     public ActionResult Restore(List<(RegValue V, int? Old)> snapshot)

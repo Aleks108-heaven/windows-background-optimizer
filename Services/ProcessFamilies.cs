@@ -77,7 +77,7 @@ internal static class VendorNotes
     {
         // ASUS: hardware features of the laptop (function keys, on-screen display, touchpad, OLED care, switching).
         ["AsusHotkey"] = "Note_AsusKeep", ["AsusOSD"] = "Note_AsusKeep", ["AsusPTPService"] = "Note_AsusKeep",
-        ["AsusSwitch"] = "Note_AsusKeep", ["AsusOLEDShifter"] = "Note_AsusKeep", ["AsusOptimization"] = "Note_AsusKeep",
+        ["AsusSwitch"] = "Note_AsusReview", ["AsusOLEDShifter"] = "Note_AsusKeep", ["AsusOptimization"] = "Note_AsusKeep",
         ["AsusOptimizationStartupTask"] = "Note_AsusKeep", ["AsusAppService"] = "Note_AsusKeep",
         // ASUS: surveys, diagnostics and the software store: no laptop feature depends on them.
         ["AsusSurvey"] = "Note_AsusReview", ["AsusSystemAnalysis"] = "Note_AsusReview", ["AsusSystemDiagnosis"] = "Note_AsusReview",

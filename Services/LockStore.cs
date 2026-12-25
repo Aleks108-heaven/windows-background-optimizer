@@ -3,7 +3,7 @@ using Microsoft.Win32;
 namespace BgOptimizer.Services;
 
 /// <summary>
-/// Where the view-only switch, the code hash and the wrong-try counter are kept: a registry key under
+/// Where the view-only switch, the code hash, the wrong-try counter and the "never touch" list are kept: a registry key under
 /// HKEY_LOCAL_MACHINE, which by default only an administrator can change. settings.json lives in a folder that
 /// any program running as the user can edit, so a lock kept there could be switched off by editing a file; this
 /// one cannot be, short of administrator rights (which the lock never claimed to stop). The app runs elevated,
@@ -17,6 +17,12 @@ internal sealed class LockStore
     private const string CodeHashValue = "CodeHash";
     private const string FailuresValue = "CodeFailures";
     private const string LockedUntilValue = "CodeLockedUntilUtcTicks";
+    // The user's "never touch" names. Kept here because a program running as the user could otherwise add its own
+    // name to settings.json (and be left alone) or remove an agent the user protected.
+    private const string NeverTouchValue = "NeverTouch";
+    // What startup entries, tasks and services existed at the last check, so only new ones are reported (AgentWatch).
+    private const string AgentBaselineValue = "AgentBaseline";
+    private const int MaxBaseline = 5000;
     private const int MaxFailures = 1000;
 
     private readonly RegistryHive _hive;
@@ -31,7 +37,8 @@ internal sealed class LockStore
 
     /// <param name="ViewOnly">Null when never saved (the caller may then import the old settings.json value once).</param>
     /// <param name="CodeHash">Null when no code is set, or when the stored value is unusable.</param>
-    public sealed record State(bool? ViewOnly, string? CodeHash, int Failures, DateTime LockedUntilUtc)
+    /// <param name="NeverTouch">The names, cleaned up; null when never saved (the caller may then import settings.json once).</param>
+    public sealed record State(bool? ViewOnly, string? CodeHash, int Failures, DateTime LockedUntilUtc, string? NeverTouch = null)
     {
         public static State Empty { get; } = new(null, null, 0, DateTime.MinValue);
     }
@@ -51,10 +58,32 @@ internal sealed class LockStore
             var locked = DateTime.MinValue;
             if (Read(key, LockedUntilValue) is long ticks && ticks > DateTime.MinValue.Ticks && ticks < DateTime.MaxValue.Ticks)
                 locked = new DateTime(ticks, DateTimeKind.Utc);
-            return new State(viewOnly, hash, failures, locked);
+            var neverTouch = Read(key, NeverTouchValue) is string names ? Clean(names) : null;
+            return new State(viewOnly, hash, failures, locked, neverTouch);
         }
         catch { return State.Empty; }
     }
+
+    /// <summary>Stores the names, cleaned up the same way as when they are read (an empty list is stored too).</summary>
+    public bool SetNeverTouch(string? names) => Write(key => key.SetValue(NeverTouchValue, Clean(names), RegistryValueKind.String));
+
+    private static string Clean(string? names) => string.Join(", ", ProtectedItems.ParseUserNames(names));
+
+    /// <summary>The remembered agent keys; null when never saved.</summary>
+    public HashSet<string>? LoadAgentBaseline()
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(_hive, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(_subKey);
+            return key is not null && Read(key, AgentBaselineValue) is string[] items
+                ? items.Take(MaxBaseline).ToHashSet(StringComparer.Ordinal) : null;
+        }
+        catch { return null; }
+    }
+
+    public bool SetAgentBaseline(IEnumerable<string> keys) =>
+        Write(key => key.SetValue(AgentBaselineValue, keys.Distinct().Take(MaxBaseline).ToArray(), RegistryValueKind.MultiString));
 
     public bool SetViewOnly(bool on) => Write(key => key.SetValue(ViewOnlyValue, on ? 1 : 0, RegistryValueKind.DWord));
 

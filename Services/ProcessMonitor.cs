@@ -57,6 +57,13 @@ public class ProcessMonitor
                             LastSampleTime = now,
                             ImagePath = ProcessTree.ImagePath(proc.Id),
                         };
+                        // Protection by name alone would shield a fake "svchost"; one that is not where or what it claims loses it.
+                        if (LookAlike.Applies(entry.Name) && LookAlike.Check(entry.Name, entry.ImagePath, SignatureCheck.Verify) is { } fake)
+                        {
+                            entry.LookAlike = fake;
+                            entry.IsProtected = false;
+                            LookAlike.Flag(entry.Pid, startTime);
+                        }
                         _tracked[proc.Id] = entry;
                     }
                     else
@@ -129,13 +136,13 @@ public class ProcessMonitor
     /// would hit the wrong target. Callers re-check the live name against the expected one and
     /// against the protected list, using the process handle they are about to act on.
     /// </summary>
-    private static ActionResult? CheckIdentity(Process proc, string expectedName)
+    private static ActionResult? CheckIdentity(Process proc, string expectedName, bool lookAlike = false)
     {
         string live;
         try { live = proc.ProcessName; } catch { return new ActionResult(false, "Msg_ProcessChanged", expectedName, proc.Id); }
         if (!string.Equals(live, expectedName, StringComparison.OrdinalIgnoreCase))
             return new ActionResult(false, "Msg_ProcessChanged", expectedName, proc.Id);
-        if (ProtectedItems.IsProcessProtected(live))
+        if (!lookAlike && ProtectedItems.IsProcessProtected(live))
             return new ActionResult(false, "Msg_ProcessProtectedModify", expectedName);
         return null;
     }
@@ -149,12 +156,17 @@ public class ProcessMonitor
     public static ActionResult Kill(int pid, string name)
     {
         if (ViewOnlyMode.Block(name) is { } viewOnly) return viewOnly;
-        if (ProtectedItems.IsProcessProtected(name))
+        // A look-alike (named like a protected program, but not one) may be ended by hand; checked again on the live
+        // process by its start time, so a reused ID never inherits the exception.
+        var lookAlike = LookAlike.IsFlagged(pid);
+        if (!lookAlike && ProtectedItems.IsProcessProtected(name))
             return new ActionResult(false, "Msg_ProcessProtectedKill", name);
         try
         {
             using var proc = Process.GetProcessById(pid);
-            if (CheckIdentity(proc, name) is { } changed) return changed;
+            if (lookAlike && !LookAlike.IsFlagged(pid, SafeStartTime(proc)))
+                return new ActionResult(false, "Msg_ProcessChanged", name, pid);
+            if (CheckIdentity(proc, name, lookAlike) is { } changed) return changed;
             proc.Kill();
             return new ActionResult(true, "Msg_Killed", name, pid);
         }

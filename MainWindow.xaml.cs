@@ -182,6 +182,8 @@ public partial class MainWindow : Window
             if (_closed) return;
 
             ApplyProcesses(fresh);
+            ReportReturned(fresh);
+            ReportLookAlikes(fresh);
             UpdateSystemStats();
             if (battery is not null) ApplyBattery(battery);
             if (thermal is { } reading) UpdateCoolingReadout(reading);
@@ -210,6 +212,9 @@ public partial class MainWindow : Window
         _codeFailures = locks.Failures;
         _codeLockedUntil = locks.LockedUntilUtc;
         _legacyCodeIgnored = s.ViewOnlyCodeHash is not null && _codeHash is null;
+        // The "never touch" list too: from the administrator-only store, imported from settings.json only once.
+        var neverTouch = locks.NeverTouch ?? s.NeverTouch;
+        _neverTouchStored = locks.NeverTouch is not null || _lockStore.SetNeverTouch(neverTouch);
 
         _loadingSettings = true;
         try
@@ -223,12 +228,12 @@ public partial class MainWindow : Window
             LoadAlertCheck.IsChecked = s.LoadAlert;
             AutoOptimizeOnLoadCheck.IsChecked = s.AutoOptimizeOnLoad;
             LoadLimitSlider.Value = s.LoadLimitPercent;
-            NeverTouchBox.Text = s.NeverTouch;
+            NeverTouchBox.Text = neverTouch;
             KeepInTrayCheck.IsChecked = s.KeepRunningInTray;
             _trayHintShown = s.TrayHintShown;
         }
         finally { _loadingSettings = false; }
-        ProtectedItems.SetUserNames(s.NeverTouch); // in force from the very first tick
+        ProtectedItems.SetUserNames(neverTouch); // in force from the very first tick
         // Before anything can act: from the first tick on, view-only mode must already be in force.
         ApplyViewOnlyState(viewOnly);
 
@@ -246,9 +251,14 @@ public partial class MainWindow : Window
         {
             if (_loadingSettings) return;
             ProtectedItems.SetUserNames(NeverTouchBox.Text); // applies to the very next action, not after a restart
+            var stored = _lockStore.SetNeverTouch(NeverTouchBox.Text);
+            if (!stored && _neverTouchStored) Log(Loc.Instance["Msg_NeverTouchNotSaved"]); // said once, when it stops working
+            _neverTouchStored = stored;
             SaveSettings();
         };
     }
+
+    private bool _neverTouchStored;
 
     private void SaveSettings()
     {
@@ -266,7 +276,8 @@ public partial class MainWindow : Window
             LoadAlert = LoadAlertCheck.IsChecked == true,
             AutoOptimizeOnLoad = AutoOptimizeOnLoadCheck.IsChecked == true,
             LoadLimitPercent = (int)Math.Round(LoadLimitSlider.Value),
-            NeverTouch = string.Join(", ", ProtectedItems.ParseUserNames(NeverTouchBox.Text)),
+            // Kept in the administrator-only store; settings.json holds it only while that store cannot be written.
+            NeverTouch = _neverTouchStored ? "" : string.Join(", ", ProtectedItems.ParseUserNames(NeverTouchBox.Text)),
             KeepRunningInTray = KeepInTrayCheck.IsChecked == true,
             TrayHintShown = _trayHintShown,
         }.Save();
@@ -591,8 +602,15 @@ public partial class MainWindow : Window
                 danger: true, Loc.Instance["Btn_KillConfirm"], Loc.Instance["Dlg_Cancel"]))
             return;
 
+        var ended = new List<AgentProcess>();
+        var startedAt = DateTime.Now;
         foreach (var entry in targets)
-            Log(ProcessMonitor.Kill(entry.Pid, entry.Name));
+        {
+            var result = ProcessMonitor.Kill(entry.Pid, entry.Name);
+            Log(result);
+            if (result.Ok) ended.Add(Snapshot(entry));
+        }
+        WatchForReturn(ended, startedAt);
 
         RefreshProcesses();
     }
@@ -744,6 +762,7 @@ public partial class MainWindow : Window
             if (repair.Total > 0) Log(Loc.Instance.Format("Msg_LegacyStartupFixed", repair.Total));
             if (id != _startupLoadId) return;
             NoteSelfReenabled(items);
+            _ = CheckNewAgentsAsync(items);
             _startupItems.Clear();
             foreach (var s in items) _startupItems.Add(s);
             UpdateStartupDetails();
@@ -918,7 +937,8 @@ public partial class MainWindow : Window
                     WinRm: _security.GetWinRm(),
                     SmbBlocked: _security.IsSmbBlocked(),
                     BlockedApps: _security.GetBlockedApps(),
-                    Hibernate: _battery.IsHibernateOnLidClose()));
+                    Hibernate: _battery.IsHibernateOnLidClose(),
+                    Protection: ProtectionReader.Read()));
 
                 string Fw(bool? on) => Loc.Instance[on switch { true => "Sec_On", false => "Sec_Off", null => "Sec_Unknown" }];
                 var (domain, priv, pub) = snapshot.Firewall;
@@ -926,6 +946,24 @@ public partial class MainWindow : Window
                 WinRmStatusText.Text = Loc.Instance.Format("Sec_WinRmLine", snapshot.WinRm.Status, snapshot.WinRm.StartMode);
                 SmbStatusText.Text = Loc.Instance.Format("Sec_SmbLine",
                     Loc.Instance[snapshot.SmbBlocked ? "Sec_Blocked" : "Sec_NotBlocked"]);
+
+                var protection = snapshot.Protection;
+                var defender = protection.Defender;
+                string YesNo(bool? on) => Fw(on);
+                SecureBootStatusText.Text = Loc.Instance.Format("Sec_SecureBootLine", Fw(protection.SecureBoot switch { 1 => true, 0 => false, _ => null }));
+                BitLockerStatusText.Text = Loc.Instance.Format("Sec_BitLockerLine", protection.SystemDrive,
+                    Fw(protection.BitLocker switch { 1 => true, 0 => false, _ => null }));
+                DefenderStatusText.Text = defender.Mode is null ? Loc.Instance["Sec_Unknown"]
+                    : defender.Mode.Contains("Passive", StringComparison.OrdinalIgnoreCase) ? Loc.Instance["Sec_DefenderPassive"]
+                    : Loc.Instance.Format("Sec_DefenderLine", YesNo(defender.RealTime), YesNo(defender.Tamper),
+                        defender.SignaturesUpdated?.ToString("g", Loc.Culture) ?? "?",
+                        defender.SignaturesUpdated is { } at ? Math.Max(0, (int)(DateTime.Now - at).TotalDays).ToString(Loc.Culture) : "?");
+                var secureBootState = SecurityPosture.SecureBoot(protection.SecureBoot);
+                var bitLockerState = SecurityPosture.BitLocker(protection.BitLocker);
+                var defenderState = SecurityPosture.Defender(defender, DateTime.Now);
+                PaintBadge(SecureBootBadge, secureBootState);
+                PaintBadge(BitLockerBadge, bitLockerState);
+                PaintBadge(DefenderBadge, defenderState);
 
                 // What this PC already has: a badge per item, only the useful button, and a one-line summary.
                 var fwState = SecurityPosture.Firewall(domain, priv, pub);
@@ -938,7 +976,8 @@ public partial class MainWindow : Window
                 WinRmEnableButton.Visibility = winRmState == PostureState.Open ? Visibility.Collapsed : Visibility.Visible;
                 SmbBlockButton.Visibility = smbState == PostureState.Done ? Visibility.Collapsed : Visibility.Visible;
                 SmbUnblockButton.Visibility = smbState == PostureState.Open ? Visibility.Collapsed : Visibility.Visible;
-                _securityOpen = new[] { (fwState, "Sec_Firewall"), (winRmState, "Sec_WinRm"), (smbState, "Sec_Smb") }
+                _securityOpen = new[] { (fwState, "Sec_Firewall"), (winRmState, "Sec_WinRm"), (smbState, "Sec_Smb"),
+                        (defenderState, "Sec_Defender"), (secureBootState, "Sec_SecureBoot"), (bitLockerState, "Sec_BitLocker") }
                     .Where(x => x.Item1 == PostureState.Open).Select(x => x.Item2).ToList();
                 SecuritySummaryText.Text = _securityOpen.Count == 0
                     ? "✔ " + Loc.Instance["Sec_SummaryDone"]
@@ -1006,8 +1045,11 @@ public partial class MainWindow : Window
     {
         TweakList.Children.Clear();
         var first = true;
-        foreach (var (group, ids) in TweakManager.Groups)
+        foreach (var (group, all) in TweakManager.Groups)
         {
+            // Vendor tweaks appear only on that vendor's laptop; a heading with nothing under it is left out.
+            var ids = all.Where(id => TweakManager.IsAvailable(TweakManager.Get(id))).ToArray();
+            if (ids.Length == 0) continue;
             // Grouped by what they are for, so a long list is scanned by heading instead of read top to bottom.
             TweakList.Children.Add(new System.Windows.Controls.TextBlock
             {

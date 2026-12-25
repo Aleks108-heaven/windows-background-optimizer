@@ -22,6 +22,7 @@
     <None Include="..\..\ConfirmDialog.xaml" Link="xaml\ConfirmDialog.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\CodeDialog.xaml" Link="xaml\CodeDialog.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\ProgramPickerDialog.xaml" Link="xaml\ProgramPickerDialog.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\AgentDialog.xaml" Link="xaml\AgentDialog.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

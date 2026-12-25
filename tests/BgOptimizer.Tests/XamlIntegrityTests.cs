@@ -17,7 +17,7 @@ namespace BgOptimizer.Tests;
 /// </summary>
 public class XamlIntegrityTests
 {
-    private static readonly string[] Files = { "MainWindow.xaml", "ConfirmDialog.xaml", "CodeDialog.xaml", "ProgramPickerDialog.xaml" };
+    private static readonly string[] Files = { "MainWindow.xaml", "ConfirmDialog.xaml", "CodeDialog.xaml", "ProgramPickerDialog.xaml", "AgentDialog.xaml" };
 
     private static string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "xaml", name));
 
@@ -73,6 +73,7 @@ public class XamlIntegrityTests
     [InlineData("ConfirmDialog.xaml")]
     [InlineData("CodeDialog.xaml")]
     [InlineData("ProgramPickerDialog.xaml")]
+    [InlineData("AgentDialog.xaml")]
     public void TheFileParsesWithTheRealThemeAndEveryResourceItNamesExists(string file)
     {
         Assert.False(Failures.ContainsKey("(setup)"), Failures.GetValueOrDefault("(setup)"));

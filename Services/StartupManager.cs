@@ -79,6 +79,7 @@ public class StartupManager
                 if (!publishers.TryGetValue(entry.TargetPath, out var publisher))
                     publishers[entry.TargetPath] = publisher = PublisherInfo.Get(entry.TargetPath);
                 entry.Publisher = publisher;
+                entry.Signature = SignatureCheck.Verify(entry.TargetPath).Status;
             }
         }
         entry.Lock = StartupSafety.Evaluate(entry.Name, entry.TargetPath);

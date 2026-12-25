@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using BgOptimizer.Localization;
 using BgOptimizer.Models;
+using BgOptimizer.Services;
 
 namespace BgOptimizer;
 
@@ -49,7 +50,7 @@ public partial class MainWindow
         try
         {
             // A fixed Windows Settings page, not a path taken from any entry.
-            Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true })?.Dispose();
+            ExplorerLauncher.OpenPage("ms-settings:startupapps"); // through the user's shell, never resolved elevated
         }
         catch (Exception ex) { Log(ex.Message); }
     }

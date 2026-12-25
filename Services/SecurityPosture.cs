@@ -23,6 +23,28 @@ internal static class SecurityPosture
         return PostureState.Unknown;
     }
 
+    /// <summary>Windows' UEFISecureBootEnabled value: 1 on, 0 off; absent (legacy BIOS start) cannot be told.</summary>
+    public static PostureState SecureBoot(int? value) => value switch { 1 => PostureState.Done, 0 => PostureState.Open, _ => PostureState.Unknown };
+
+    /// <summary>BitLocker's ProtectionStatus of the system drive: 1 protected, 0 not; 2 or nothing readable cannot be told.</summary>
+    public static PostureState BitLocker(int? protectionStatus) => protectionStatus switch { 1 => PostureState.Done, 0 => PostureState.Open, _ => PostureState.Unknown };
+
+    /// <summary>Virus definitions older than this are worth a look: Windows normally updates them several times a day.</summary>
+    public const int DefenderMaxAgeDays = 7;
+
+    /// <summary>
+    /// Passive mode means another antivirus protects the PC, which is fine. Otherwise real-time protection must be on and
+    /// the definitions recent; anything unreadable is "cannot tell", never "open".
+    /// </summary>
+    public static PostureState Defender(DefenderStatus d, DateTime now)
+    {
+        if (d.Mode is null) return PostureState.Unknown;
+        if (d.Mode.Contains("Passive", StringComparison.OrdinalIgnoreCase)) return PostureState.Done;
+        if (d.RealTime == false) return PostureState.Open;
+        if (d.SignaturesUpdated is { } updated && (now - updated).TotalDays > DefenderMaxAgeDays) return PostureState.Open;
+        return d.RealTime == true && d.SignaturesUpdated is not null ? PostureState.Done : PostureState.Unknown;
+    }
+
     public static PostureState Smb(bool blocked) => blocked ? PostureState.Done : PostureState.Open;
 
     /// <summary>On for every profile is done; any profile off is open; nothing readable is unknown.</summary>

@@ -31,6 +31,33 @@ public class LockStoreTests : IDisposable
     }
 
     [Fact]
+    public void TheNeverTouchListIsStoredCleanedAndAnEmptyListCountsAsSaved()
+    {
+        Assert.Null(_store.Load().NeverTouch); // never saved: the old settings.json value may be imported once
+        Assert.True(_store.SetNeverTouch("AnyDesk, C:\\evil\\x.exe; LM Studio.exe, AnyDesk"));
+        Assert.Equal("AnyDesk, LM Studio", _store.Load().NeverTouch);
+        Assert.True(_store.SetNeverTouch(""));
+        Assert.Equal("", _store.Load().NeverTouch); // emptied on purpose: not imported again
+    }
+
+    [Fact]
+    public void TheAgentBaselineRoundTripsAndIsNullUntilSaved()
+    {
+        Assert.Null(_store.LoadAgentBaseline());
+        Assert.True(_store.SetAgentBaseline(new[] { "svc|a|c:\\a.exe", "svc|a|c:\\a.exe", "run|b|c:\\b.exe" }));
+        Assert.Equal(2, _store.LoadAgentBaseline()!.Count);
+    }
+
+    [Fact]
+    public void AHandEditedValueIsCleanedWhenRead()
+    {
+        Poke("NeverTouch", "ok1, bad*name, ok2.exe", RegistryValueKind.String);
+        Assert.Equal("ok1, ok2", _store.Load().NeverTouch);
+        Poke("NeverTouch", 5, RegistryValueKind.DWord);
+        Assert.Null(_store.Load().NeverTouch); // wrong type: treated as never saved, not a crash
+    }
+
+    [Fact]
     public void NothingSavedMeansNothingSet()
     {
         var s = _store.Load();

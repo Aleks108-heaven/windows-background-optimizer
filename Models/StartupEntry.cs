@@ -28,6 +28,7 @@ public class StartupEntry : INotifyPropertyChanged
         {
             OnChanged(nameof(SourceDisplay));
             OnChanged(nameof(NoteDisplay));
+            OnChanged(nameof(PublisherDisplay));
         };
     }
 
@@ -45,8 +46,21 @@ public class StartupEntry : INotifyPropertyChanged
     /// <summary>Who the file says made it; a hint, not a verification (see <see cref="PublisherInfo"/>).</summary>
     public string? Publisher { get; set; }
     public StartupLock Lock { get; set; }
+    /// <summary>What Windows says about the target's signature; Unknown when it was not or could not be checked.</summary>
+    public SignatureStatus Signature { get; set; }
 
-    public string PublisherDisplay => string.IsNullOrEmpty(Publisher) ? "—" : Publisher;
+    /// <summary>
+    /// A verified signer gets ✔; a name that only comes from the file's own text is marked "not checked", because any
+    /// program can write any company name into itself.
+    /// </summary>
+    public string PublisherDisplay => Signature switch
+    {
+        SignatureStatus.Signed => "✔ " + (string.IsNullOrEmpty(Publisher) ? "?" : Publisher),
+        SignatureStatus.Catalog => "✔ " + Loc.Instance["Sig_Catalog"],
+        SignatureStatus.NotSigned => "▲ " + Loc.Instance["Sig_NotSigned"] + (string.IsNullOrEmpty(Publisher) ? "" : $" ({Publisher})"),
+        SignatureStatus.Changed or SignatureStatus.Untrusted => "◆ " + Loc.Instance[$"Sig_{Signature}"],
+        _ => string.IsNullOrEmpty(Publisher) ? "—" : Loc.Instance.Format("Sig_Unchecked", Publisher),
+    };
 
     /// <summary>Entries Windows consumes or manages itself (run-once, policy, Store apps): shown, never switched here.</summary>
     public bool IsReadOnly => Source is StartupSource.RunOnceHkcu or StartupSource.RunOnceHklm

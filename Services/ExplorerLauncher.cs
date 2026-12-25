@@ -18,6 +18,26 @@ internal static class ExplorerLauncher
         return select ? $"/select,\"{path}\"" : $"\"{path}\"";
     }
 
+    /// <summary>The Windows pages this app opens; nothing else is ever handed over.</summary>
+    internal static readonly IReadOnlySet<string> AllowedPages = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "windowsdefender:", "ms-settings:startupapps",
+    };
+
+    /// <summary>
+    /// Opens a Windows page (windowsdefender:, ms-settings:...) in the user's own, non-elevated shell. The app runs as
+    /// administrator, and a protocol is looked up in HKCU\Software\Classes first, which any program running as the user
+    /// can write: opening it from here would start that program as administrator. Handed to explorer.exe instead (by its
+    /// full path), which passes it to the desktop shell that is already running as the user and exits.
+    /// </summary>
+    public static bool OpenPage(string page)
+    {
+        if (!AllowedPages.Contains(page)) return false;
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        using var started = Process.Start(new ProcessStartInfo(explorer) { Arguments = page, UseShellExecute = false });
+        return started != null;
+    }
+
     /// <summary>Starts Explorer by its full path (never looked up next to the app). False when it could not be started.</summary>
     public static bool Open(string path, bool select)
     {

@@ -29,7 +29,7 @@ internal static class PublisherInfo
         catch { return null; }
     }
 
-    private static string? SignerName(string path)
+    internal static string? SignerName(string path)
     {
         try
         {

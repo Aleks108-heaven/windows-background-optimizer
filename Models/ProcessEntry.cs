@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using BgOptimizer.Services;
 
 namespace BgOptimizer.Models;
 
@@ -62,6 +63,9 @@ public class ProcessEntry : INotifyPropertyChanged
 
     /// <summary>The process that started this one (from the last refresh's snapshot); 0 when unknown.</summary>
     public int ParentPid { get; internal set; }
+
+    /// <summary>Set when the process is named like a protected program but is not one (see LookAlike); it is then not protected.</summary>
+    internal LookAlike.Finding? LookAlike { get; set; }
 
     /// <summary>Full path of the exe, read once when the process is first seen; null when Windows does not allow it.</summary>
     public string? ImagePath { get; internal set; }

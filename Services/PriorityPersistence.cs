@@ -123,6 +123,15 @@ internal static class PriorityPersistence
 
     public static bool IsPersisted(string processName) => ReadPersisted(processName) != null;
 
+    /// <summary>The rule as a priority, so an undo can put back exactly what was there; null when there is none.</summary>
+    internal static ProcessPriorityClass? ReadPriority(string processName)
+    {
+        if (ReadPersisted(processName) is not { } value) return null;
+        foreach (var (priority, code) in PriorityToCpuPriorityClass)
+            if (code == value) return priority;
+        return null;
+    }
+
     internal static int? ReadPersisted(string processName)
     {
         try
