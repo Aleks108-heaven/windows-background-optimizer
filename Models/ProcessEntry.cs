@@ -32,6 +32,21 @@ public class ProcessEntry : INotifyPropertyChanged
     // A running game is never offered a Restart either: it is big by nature, and restarting it ends the game.
     public bool IsHog => !IsProtected && !IsGame && MemoryBytes >= Converters.SeverityRules.MemoryDangerBytes;
 
+    /// <summary>Memory of every process with this name together, and how many there are: a browser is dozens of rows.</summary>
+    public long ProgramBytes { get; private set; }
+    private int _programCount;
+
+    public string ProgramDisplay => _programCount > 1 ? $"{ProgramBytes / 1024.0 / 1024.0:F0} MB · {_programCount}" : "—";
+
+    internal void SetProgramTotal(long bytes, int count)
+    {
+        if (bytes == ProgramBytes && count == _programCount) return;
+        ProgramBytes = bytes;
+        _programCount = count;
+        OnChanged(nameof(ProgramBytes));
+        OnChanged(nameof(ProgramDisplay));
+    }
+
     private string _priority = "";
     public string Priority
     {

@@ -32,7 +32,7 @@ internal static class ActionLog
         {
             path ??= DefaultPath;
             if (!IsAcceptablePath(path)) return;
-            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {message.ReplaceLineEndings(" ")}{Environment.NewLine}";
+            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {Untrusted.Line(message, 4000)}{Environment.NewLine}";
             lock (Gate)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);

@@ -7,7 +7,7 @@ using BgOptimizer.Services;
 
 namespace BgOptimizer;
 
-// Checks tab: three read-only scans. Each runs on a worker thread and can be stopped; only one runs at a
+// Checks tab: scans that only look (removing anything is a separate, confirmed step). Each runs on a worker thread and can be stopped; only one runs at a
 // time. Results are kept as data and turned into grid rows, so a language switch can rebuild the rows.
 public partial class MainWindow
 {
@@ -32,6 +32,7 @@ public partial class MainWindow
         DuplicateGrid.ItemsSource = _duplicateRows;
         DriverGrid.ItemsSource = _driverRows;
         BigGrid.ItemsSource = _largeRows;
+        DiskGrid.ItemsSource = _diskRows;
         Loc.Instance.PropertyChanged += (_, _) => RebuildCheckRows();
     }
 
@@ -41,6 +42,8 @@ public partial class MainWindow
         Fill(_duplicateRows, CheckRows.ForDuplicates(_duplicateGroups));
         Fill(_driverRows, CheckRows.ForDrivers(_driverCopies));
         Fill(_largeRows, CheckRows.ForLargeFiles(_largeFiles));
+        Fill(_diskRows, CheckRows.ForDisk(_diskAreas));
+        if (_diskSummaryKey.Length > 0) DiskStatusText.Text = SummaryFor(_diskSummaryKey);
         if (_largeSummaryKey.Length > 0) BigStatusText.Text = SummaryFor(_largeSummaryKey);
         if (_leftoverSummaryKey.Length > 0) LeftoverStatusText.Text = SummaryFor(_leftoverSummaryKey);
         if (_duplicateSummaryKey.Length > 0) DuplicateStatusText.Text = SummaryFor(_duplicateSummaryKey);
@@ -51,6 +54,7 @@ public partial class MainWindow
     {
         "left" => _leftoverFindings.Count == 0 ? Loc.Instance["Ck_NothingFound"] : Loc.Instance.Format("Ck_LeftDone", _leftoverFindings.Count),
         "dup" => CheckRows.DuplicateSummary(_duplicateGroups.ToList()),
+        "disk" => DiskSummary(),
         "big" => CheckRows.LargeFileSummary(_largeFiles.ToList()),
         _ => CheckRows.DriverSummary(_driverCopies.ToList()),
     };
@@ -66,6 +70,9 @@ public partial class MainWindow
         LeftoverScanButton.IsEnabled = idle;
         DupScanButton.IsEnabled = idle;
         DupScanFolderButton.IsEnabled = idle;
+        DupSelectButton.IsEnabled = idle;
+        DupRecycleButton.IsEnabled = idle;
+        DiskScanButton.IsEnabled = idle;
         BigScanButton.IsEnabled = idle;
         BigScanFolderButton.IsEnabled = idle;
         DriverScanButton.IsEnabled = idle;

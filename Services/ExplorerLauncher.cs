@@ -21,7 +21,7 @@ internal static class ExplorerLauncher
     /// <summary>The Windows pages this app opens; nothing else is ever handed over.</summary>
     internal static readonly IReadOnlySet<string> AllowedPages = new HashSet<string>(StringComparer.Ordinal)
     {
-        "windowsdefender:", "ms-settings:startupapps",
+        "windowsdefender:", "ms-settings:startupapps", "ms-settings:storagesense",
     };
 
     /// <summary>

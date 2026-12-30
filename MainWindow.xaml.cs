@@ -79,6 +79,8 @@ public partial class MainWindow : Window
         SetupTrayIcon();
 
         ProcessGrid.ItemsSource = _processes;
+        InitProcessSorting();
+        InitSideLayout();
         StartupGrid.ItemsSource = _startupItems;
         ServiceGrid.ItemsSource = _services;
         foreach (var target in CleanupService.Targets()) _cleanupItems.Add(new CleanupItem(target));
@@ -116,13 +118,10 @@ public partial class MainWindow : Window
         _refreshTimer.Tick += async (_, _) => await TickAsync();
         _refreshTimer.Start();
 
-        // Idle while hidden in the tray with nothing to supervise; wake instantly when shown again.
-        // While hidden nothing is drawn (graphs, load bars), so what was missed is painted as the window comes back.
-        IsVisibleChanged += (_, _) =>
-        {
-            ApplyRefreshPolicy();
-            if (IsVisible) { RedrawGraphs(); PaintLoadPanel(); }
-        };
+        // Idle while minimised or hidden in the tray with nothing to supervise; wake instantly when shown again.
+        // Meanwhile nothing is drawn (graphs, load bars), so what was missed is painted as the window comes back.
+        IsVisibleChanged += (_, _) => OnScreenChanged();
+        StateChanged += (_, _) => OnScreenChanged();
         AutoOptimizeCheck.Checked += (_, _) => ApplyRefreshPolicy();
         AutoOptimizeCheck.Unchecked += (_, _) => ApplyRefreshPolicy();
         LoadAlertCheck.Checked += (_, _) => ApplyRefreshPolicy();
@@ -132,11 +131,20 @@ public partial class MainWindow : Window
         ApplyRefreshPolicy();
     }
 
+    /// <summary>False while minimised to the taskbar or closed to the tray: nobody sees what would be drawn.</summary>
+    private bool OnScreen => IsVisible && WindowState != WindowState.Minimized;
+
+    private void OnScreenChanged()
+    {
+        ApplyRefreshPolicy();
+        if (OnScreen) { RedrawGraphs(); PaintLoadPanel(); }
+    }
+
     private void ApplyRefreshPolicy()
     {
         if (_closed) return;
         // Watching the load is the standing job of both the alert and the load-triggered optimizer.
-        var run = RefreshPolicy.ShouldRun(IsVisible, AutoOptimizeCheck.IsChecked == true,
+        var run = RefreshPolicy.ShouldRun(OnScreen, AutoOptimizeCheck.IsChecked == true,
             LoadAlertCheck.IsChecked == true || AutoOptimizeOnLoadCheck.IsChecked == true);
         if (run == _refreshTimer.IsEnabled) return;
 
@@ -170,7 +178,7 @@ public partial class MainWindow : Window
             // stutters during a refresh. Only the results are applied here. Everything else is read only while
             // someone can see it: the battery line and the thermal readout live on the
             // Power & Cooling tab, and disk/GPU load is needed by the Settings tab or by the load alert and optimizer.
-            var visible = IsVisible;
+            var visible = OnScreen;
             var wantExtraLoad = (visible && SettingsTab.IsSelected) || LoadAlertCheck.IsChecked == true || AutoOptimizeOnLoadCheck.IsChecked == true;
             var wantBattery = visible && PowerTab.IsSelected && HasBattery; // the battery section lives on the Power & Cooling tab
             var wantThermal = visible && PowerTab.IsSelected;
@@ -295,7 +303,7 @@ public partial class MainWindow : Window
         AppendHistory(_memHistory, memPercent);
 
         // The history keeps growing while hidden (it is cheap), but nothing is drawn for a window nobody sees.
-        if (IsVisible) RedrawGraphs();
+        if (OnScreen) RedrawGraphs();
     }
 
     private void RedrawGraphs()
@@ -422,12 +430,6 @@ public partial class MainWindow : Window
             exitItem.Text = Loc.Instance["Tray_Exit"];
         };
 
-        StateChanged += (_, _) =>
-        {
-            if (WindowState == WindowState.Minimized)
-                Hide();
-        };
-
         // Only this app can undo what Auto-Optimize did: a process it froze stays frozen (and one it
         // throttled stays throttled) after exit unless it is released here.
         Closed += (_, _) =>
@@ -446,7 +448,7 @@ public partial class MainWindow : Window
     internal void RestoreFromTray()
     {
         Show();
-        WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this); // back to maximised if it was
         Activate();
     }
 
@@ -499,7 +501,8 @@ public partial class MainWindow : Window
         ActionLog.Write((failed ? "FAILED " : "") + message);
         var item = new System.Windows.Controls.ListBoxItem
         {
-            Content = $"[{DateTime.Now:HH:mm:ss}] {(failed ? "✖ " : "")}{message}",
+            // Wraps: the log is often a narrow column.
+            Content = new System.Windows.Controls.TextBlock { Text = $"[{DateTime.Now:HH:mm:ss}] {(failed ? "✖ " : "")}{message}", TextWrapping = TextWrapping.Wrap },
         };
         if (failed) item.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
         LogList.Items.Insert(0, item);
@@ -507,6 +510,26 @@ public partial class MainWindow : Window
     }
 
     private void ClearLog_Click(object sender, RoutedEventArgs e) => LogList.Items.Clear();
+
+    // ---------- Side panel: beside the content in a wide window, under it in a narrow one ----------
+
+    private bool? _wide;
+
+    private void InitSideLayout()
+    {
+        SizeChanged += (_, _) => ArrangeSide();
+        SidePanel.SizeChanged += (_, _) => SideLayout.Fit(SidePanel, ProcessControls, _wide == true);
+        ArrangeSide();
+    }
+
+    private void ArrangeSide()
+    {
+        var wide = SideLayout.IsWide(ActualWidth);
+        if (wide == _wide) return;
+        _wide = wide;
+        SideLayout.Arrange(SidePanel, ProcessControls, LogPanel, wide);
+        SideLayout.Fit(SidePanel, ProcessControls, wide);
+    }
 
     // ---------- Processes ----------
 
@@ -517,6 +540,23 @@ public partial class MainWindow : Window
     // the DataGrid to regenerate every row's visual tree every 2 seconds, which was the
     // single biggest source of the app's own CPU usage. This also means multi-selection
     // now survives a refresh for free, since the selected objects are never replaced.
+    // Biggest first, and kept that way as the numbers change, as Task Manager does. Rows hold still while the pointer is
+    // over the list, so the row about to be clicked does not move away.
+    private void InitProcessSorting()
+    {
+        var view = CollectionViewSource.GetDefaultView(_processes);
+        view.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(ProcessEntry.MemoryBytes), System.ComponentModel.ListSortDirection.Descending));
+        var memory = ProcessGrid.Columns.FirstOrDefault(c => c.SortMemberPath == nameof(ProcessEntry.MemoryBytes));
+        if (memory is not null) memory.SortDirection = System.ComponentModel.ListSortDirection.Descending;
+
+        if (view is not System.ComponentModel.ICollectionViewLiveShaping live || !live.CanChangeLiveSorting) return;
+        foreach (var property in new[] { nameof(ProcessEntry.MemoryBytes), nameof(ProcessEntry.CpuPercent), nameof(ProcessEntry.ProgramBytes), nameof(ProcessEntry.Priority) })
+            live.LiveSortingProperties.Add(property);
+        live.IsLiveSorting = true;
+        ProcessGrid.MouseEnter += (_, _) => live.IsLiveSorting = false;
+        ProcessGrid.MouseLeave += (_, _) => live.IsLiveSorting = true;
+    }
+
     // Synchronous variant for startup and the button handlers; the timer uses TickAsync instead.
     private void RefreshProcesses() => ApplyProcesses(_processMonitor.Refresh());
 

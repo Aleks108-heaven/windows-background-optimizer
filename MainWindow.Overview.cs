@@ -50,7 +50,7 @@ public partial class MainWindow
     /// <summary>Called on every refresh; does the work only when someone can see the tab (or when forced).</summary>
     private void UpdateOverview(bool force = false)
     {
-        if (!force && !(IsVisible && OverviewTab.IsSelected)) return;
+        if (!force && !(OnScreen && OverviewTab.IsSelected)) return;
         _lastMemory = SystemStats.ReadMemoryDetails();
         _families = ProcessFamilies.Group(_processes);
         if (DateTime.UtcNow - _crashesReadUtc > CrashRefreshEvery) _ = RefreshCrashesAsync();

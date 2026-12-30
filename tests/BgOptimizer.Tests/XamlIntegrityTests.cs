@@ -100,7 +100,7 @@ public class XamlIntegrityTests
         // The compiler already guarantees this for the app; this guards the test's own premise (the files are the shipped ones).
         var xaml = Read("MainWindow.xaml");
         foreach (var name in new[] { "PowerTab", "PowerRows", "PowerAdvancedRows", "PowerAdvancedCheck", "PowerAdvicePanel", "PowerPlanText",
-                     "CoolTempText", "CpuLimitCombo", "KeepInTrayCheck", "BuiltInListPanel", "BuiltInListCheck", "NeverTouchBox", "PickProgramsButton" })
+                     "CoolTempText", "CpuLimitCombo", "SidePanel", "ProcessControls", "LogPanel", "ProcessesTab", "KeepInTrayCheck", "BuiltInListPanel", "BuiltInListCheck", "NeverTouchBox", "PickProgramsButton" })
             Assert.Contains($"x:Name=\"{name}\"", xaml);
     }
 }

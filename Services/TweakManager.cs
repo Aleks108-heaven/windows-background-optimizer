@@ -116,6 +116,9 @@ public class TweakManager
         new("EdgeBackground", true,
             new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, null),
             new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, null)),
+        // Chrome, like Edge, can keep running after its last window is closed (extensions and web apps in the background).
+        new("ChromeBackground", true,
+            new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Google\Chrome", "BackgroundModeEnabled", 0, null)),
         new("Widgets", true,
             new RegValue(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, null)),
         new("Transparency", false,
@@ -161,7 +164,7 @@ public class TweakManager
     {
         ("Privacy", new[] { "Telemetry", "AdId", "Feedback", "ErrorReporting", "StartTracking", "Recall", "ActivityHistory" }),
         ("Suggestions", new[] { "Suggestions", "SuggestedApps", "SettingsNags", "WebSearch", "SearchHistory", "StartRecommendations", "LockScreenTips" }),
-        ("Background", new[] { "BackgroundApps", "GameDvr", "StartupDelay", "DeliveryOpt", "EdgeBackground", "Widgets", "Transparency" }),
+        ("Background", new[] { "BackgroundApps", "GameDvr", "StartupDelay", "DeliveryOpt", "EdgeBackground", "ChromeBackground", "Widgets", "Transparency" }),
         ("Explorer", new[] { "ShowExtensions", "QuickAccess", "SyncAds", "LaunchToThisPc", "TaskbarEndTask" }),
         ("Security", new[] { "RemoteAssist", "AutoRun", "Llmnr" }),
         ("Hardware", new[] { "AsusAnalysis", "AsusDiagnosis", "AsusSoftware", "AsusSwitchSvc", "Hags" }),

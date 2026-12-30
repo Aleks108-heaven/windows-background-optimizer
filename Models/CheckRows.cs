@@ -10,6 +10,8 @@ public sealed record DuplicateRow(int Group, string Name, string Folder, string 
 /// <param name="Bytes">Kept so the Size column sorts by size, not by its text.</param>
 public sealed record LargeFileRow(string Name, string Folder, string Size, long Bytes, string Type, string Modified, string Path);
 
+public sealed record DiskRow(string Name, string Size, long Bytes, int Files, string Changed, string Path, string Advice);
+
 /// <param name="FolderName">The package's folder in the driver store; ties the row back to its scan result for "Open folder" and "Remove selected".</param>
 public sealed record DriverRow(string Driver, string Version, string Date, string Status, string PublishedName, string Size, string Provider, string FolderName = "");
 
@@ -40,11 +42,18 @@ internal static class CheckRows
             number++;
             foreach (var file in group.Files.OrderBy(f => f.ModifiedUtc))
                 rows.Add(new DuplicateRow(
-                    number, System.IO.Path.GetFileName(file.Path), System.IO.Path.GetDirectoryName(file.Path) ?? "",
+                    number, Untrusted.Line(System.IO.Path.GetFileName(file.Path)), Untrusted.Line(System.IO.Path.GetDirectoryName(file.Path)),
                     CleanupService.FormatBytes(group.Size), file.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), file.Path));
         }
         return rows;
     }
+
+    internal static IReadOnlyList<DiskRow> ForDisk(IEnumerable<DiskAreaSize> areas) =>
+        areas.Select(a => new DiskRow(
+                Loc.Instance[$"Disk_{a.Id}"], CleanupService.FormatBytes(a.Bytes), a.Bytes, a.Files,
+                a.NewestUtc == default ? None : a.NewestUtc.ToLocalTime().ToString("yyyy-MM-dd"), a.Path,
+                Loc.Instance[$"Disk_{a.Id}_d"]))
+            .ToList();
 
     public static IReadOnlyList<DriverRow> ForDrivers(IEnumerable<DriverCopy> copies) =>
         copies.Select(c => new DriverRow(

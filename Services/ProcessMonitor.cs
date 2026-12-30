@@ -28,6 +28,8 @@ public class ProcessMonitor
         var seenPids = new HashSet<int>();
         // One snapshot per refresh gives every parent ID at once (games started by a launcher, WebView2's owner app).
         var parents = ProcessTree.SnapshotParents();
+        // Private memory and CPU time for all of them at once; a process it lacks falls back to the per-process values.
+        var samples = ProcessSnapshot.Read();
 
         foreach (var proc in Process.GetProcesses())
         {
@@ -36,6 +38,7 @@ public class ProcessMonitor
                 try
                 {
                     seenPids.Add(proc.Id);
+                    ProcessSample? sample = samples.TryGetValue(proc.Id, out var found) ? found : null;
 
                     var startTime = SafeStartTime(proc);
                     // A PID that exited and was reused between two ticks must not inherit the old
@@ -53,7 +56,7 @@ public class ProcessMonitor
                             Name = proc.ProcessName,
                             IsProtected = ProtectedItems.IsProcessProtected(proc.ProcessName),
                             StartTime = startTime,
-                            LastCpuTime = SafeCpuTime(proc),
+                            LastCpuTime = sample?.CpuTime ?? SafeCpuTime(proc),
                             LastSampleTime = now,
                             ImagePath = ProcessTree.ImagePath(proc.Id),
                         };
@@ -68,7 +71,7 @@ public class ProcessMonitor
                     }
                     else
                     {
-                        var currentCpuTime = SafeCpuTime(proc);
+                        var currentCpuTime = sample?.CpuTime ?? SafeCpuTime(proc);
                         var elapsedWall = (now - entry.LastSampleTime).TotalMilliseconds;
                         if (currentCpuTime is { } current && entry.LastCpuTime is { } previous && elapsedWall > 0)
                         {
@@ -88,7 +91,7 @@ public class ProcessMonitor
                         entry.LastSampleTime = now;
                     }
 
-                    entry.MemoryBytes = SafeWorkingSet(proc);
+                    entry.MemoryBytes = sample?.PrivateBytes ?? SafeWorkingSet(proc);
                     entry.Priority = SafePriority(proc);
                     entry.ParentPid = parents.GetValueOrDefault(proc.Id);
                 }
@@ -101,6 +104,13 @@ public class ProcessMonitor
 
         foreach (var staleId in _tracked.Keys.Where(id => !seenPids.Contains(id)).ToList())
             _tracked.Remove(staleId);
+
+        foreach (var program in _tracked.Values.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var total = program.Sum(p => p.MemoryBytes);
+            var count = program.Count();
+            foreach (var p in program) p.SetProgramTotal(total, count);
+        }
 
         // Stable PID order rather than re-sorting by CPU% every tick: the UI keeps the
         // same ProcessEntry instances across refreshes, so a stable order means the grid

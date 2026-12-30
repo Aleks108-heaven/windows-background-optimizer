@@ -148,7 +148,7 @@ internal static class DuplicateFinder
         return byHash.Values.Where(s => s.Count > 1).ToList();
     }
 
-    private static string Hash(string path, int? maxBytes, CancellationToken ct)
+    internal static string Hash(string path, int? maxBytes, CancellationToken ct)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
             81920, FileOptions.SequentialScan);

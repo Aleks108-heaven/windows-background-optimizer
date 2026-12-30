@@ -31,7 +31,7 @@ public partial class ConfirmDialog : Window
 
         if (items is { Count: > 0 })
         {
-            ItemsList.ItemsSource = items;
+            ItemsList.ItemsSource = items.Select(i => Services.Untrusted.Line(i, 500)).ToList(); // file and program names can carry direction overrides
             ListBorder.Visibility = Visibility.Visible;
         }
     }

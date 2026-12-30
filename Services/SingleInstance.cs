@@ -5,7 +5,7 @@ namespace BgOptimizer.Services;
 
 /// <summary>
 /// Naming for the "show yourself" signal between a second launch and the copy that is already running.
-/// The app hides in the tray when minimised, so launching it again (taskbar, Start menu) must bring that
+/// The app hides in the tray when its window is closed, so launching it again (taskbar, Start menu) must bring that
 /// copy back rather than exit silently. The name is derived from the exe path so the installed copy and a
 /// copy run from somewhere else stay independent, which matches how the single-instance check counts copies.
 /// </summary>

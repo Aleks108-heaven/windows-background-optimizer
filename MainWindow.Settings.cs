@@ -140,7 +140,7 @@ public partial class MainWindow
         var loads = CurrentLoads();
 
         // Nothing is painted for a window nobody can see; it is painted when the window comes back.
-        if (IsVisible) PaintLoadPanel(loads);
+        if (OnScreen) PaintLoadPanel(loads);
 
         if (LoadAlertCheck.IsChecked != true) return;
         // A game or a film at full screen is supposed to load the machine; a tray balloon in the middle of it only gets in
@@ -211,7 +211,7 @@ public partial class MainWindow
 
         Log(message);
         // The log is enough while the window is open; a hidden app has no other way to speak up.
-        if (!IsVisible)
+        if (!OnScreen)
             _trayIcon?.ShowBalloonTip(5000, Loc.Instance["AppTitle"], message, System.Windows.Forms.ToolTipIcon.Warning);
     }
 
@@ -380,6 +380,7 @@ public partial class MainWindow
     private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, MainTabs)) return;
+        ProcessControls.Visibility = ProcessesTab.IsSelected ? Visibility.Visible : Visibility.Collapsed;
         // Fresh numbers as soon as the tab opens, rather than after the next 5 s tick: disk/GPU load (Settings), the
         // battery line and the thermal readout (Power & Cooling). Those are only read while their tab is showing.
         if ((SettingsTab.IsSelected || SecurityTab.IsSelected || PowerTab.IsSelected) && _refreshTimer.IsEnabled) _ = TickAsync();
